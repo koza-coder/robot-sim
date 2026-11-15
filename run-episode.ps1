@@ -1,0 +1,52 @@
+# run-episode.ps1 (Claude 2026-11-12): ONE LIBERO episode with SmolVLA on the R9700 through our DX12 vla-server.
+# server\vla-server.exe = the DX12 vla-server (build ae0e6edf). On the author's AMD PC it is instead the GPU guard llama-gpumon (kills the run
+# at edge >= 95 C, csv every 10 s), which starts the real server, renamed server\llama-gpumon-real.exe, with the same arguments. Needs setup-libero-windows.bat done (SETUP-DONE.txt).
+# Usage: run-episode.bat [arch] [model file] [task-id] [replay]   default: smolvla smolvla-libero.gguf 0 10
+# replay = actions executed from each predicted 50-action chunk before the next server call (vla.cpp run_libero.sh: 10 for SmolVLA, its 89.5 % reference)
+param([string] $Arch = 'smolvla', [string] $Model = 'smolvla-libero.gguf', [int] $TaskId = 0, [int] $Replay = 10)
+$ErrorActionPreference = 'Stop'
+$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $Sum = Join-Path $R "episode-$stamp.txt"
+function Say([string] $t) { $t | Tee-Object -FilePath $Sum -Append | Out-Host }
+if (-not (Test-Path (Join-Path $R 'SETUP-DONE.txt'))) { Say 'FAILED episode: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
+$m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
+if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
+if (-not $m) { Say "FAILED episode: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
+Say "model $m, arch $Arch, task libero_object $TaskId, replay $Replay, start $(Get-Date -Format 'HH:mm:ss')"
+$slog = Join-Path $L "server-$stamp.log"
+$srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
+$null = $srv.Handle
+$ready = $false
+for ($i = 0; $i -lt 300; $i++) { Start-Sleep 1; if ($srv.HasExited) { break }; if ((Test-Path $slog) -and (Select-String -Path $slog -Pattern 'ready\.' -Quiet)) { $ready = $true; break } }
+if (-not $ready) { Say 'FAILED episode: server not ready after 300 s (see logs)'; if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }; Get-Content $slog, "$slog.err" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Out-Host; exit 1 }
+Say "server ready after $i s: $((Select-String -Path $slog -Pattern 'vla-server: loaded' | Select-Object -First 1).Line)"
+$clog = Join-Path $L "client-$stamp.log"; $out = Join-Path $R "outputs\$stamp"
+$env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
+$cli = Start-Process -FilePath (Join-Path $R '.venv\Scripts\python.exe') -ArgumentList @("`"$(Join-Path $R 'run_client.py')`"", '--arch', $Arch, '--task', 'libero_object', '--task-id', "$TaskId", '--n-episodes', '1', '--n-action-steps', "$Replay", '--output-dir', "`"$out`"", '--vla-addr', 'tcp://127.0.0.1:5555') -WorkingDirectory $R -RedirectStandardOutput $clog -RedirectStandardError "$clog.err" -PassThru -WindowStyle Hidden
+$null = $cli.Handle
+$t0 = Get-Date; $last = -1; $timeout = $false
+while (-not $cli.WaitForExit(5000)) {
+  $sec = [int]((Get-Date) - $t0).TotalSeconds
+  if ($sec -ge 20 * 60) { & taskkill.exe /T /F /PID $cli.Id | Out-Null; $timeout = $true; break }
+  $step = 0; $pl = Select-String -Path $clog -Pattern '^PROGRESS step (\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if ($pl) { $step = [int]$pl.Matches[0].Groups[1].Value }
+  $pct = [math]::Min(100, [int](100 * $step / 500))
+  Write-Progress -Activity "LIBERO episode (task $TaskId, replay $Replay)" -Status "step $step of max 500, $sec s" -PercentComplete $pct
+  if ([int]($sec / 30) -ne $last) { $last = [int]($sec / 30); $bar = ('#' * [int]($pct / 5)).PadRight(20, '.'); Write-Host "[$bar] step $step/500 (limit; success ends earlier)  $sec s" }
+}
+Write-Progress -Activity 'LIBERO episode' -Completed
+if ($timeout) { Say 'client TIMEOUT after 20 min' }
+if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }
+$null = $srv.WaitForExit(15000)
+foreach ($f in @($slog, $clog)) {
+  if (-not (Test-Path "$f.err")) { continue }
+  $ok = $false
+  for ($k = 0; $k -lt 10 -and -not $ok; $k++) { try { Get-Content "$f.err" -ErrorAction Stop | Add-Content $f -ErrorAction Stop; Remove-Item "$f.err" -ErrorAction Stop; $ok = $true } catch { Start-Sleep 1 } }
+  if (-not $ok) { Write-Host "note: $f.err kept as a separate file (still locked)" }
+}
+$rate = Select-String -Path $clog -Pattern 'Success rate' | Select-Object -Last 1
+$guard = Select-String -Path $slog -Pattern 'gpumon: ' | Select-Object -First 2
+$guard | ForEach-Object { Say $_.Line }
+if ($rate) { Say "RESULT $($rate.Line.Trim())  (video and summary in $out)" } else { Say 'FAILED episode: no success line from the client - send the logs folder'; Get-Content $clog | Select-Object -Last 25 | Out-Host }
+Say "end $(Get-Date -Format 'HH:mm:ss'); send $Sum (and the logs folder) to Claude"

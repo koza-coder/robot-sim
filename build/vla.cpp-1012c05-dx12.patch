@@ -1,0 +1,93 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7019055..3a7b29b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -19,7 +19,7 @@ elseif(UNIX)
+ endif()
+ 
+ set(_vla_accel "")
+-foreach(_flag GGML_CUDA GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL)
++foreach(_flag GGML_CUDA GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL GGML_D3D12)
+     if(${_flag})
+         list(APPEND _vla_accel ${_flag})
+     endif()
+@@ -433,13 +433,15 @@ endif()
+ # Hexagon and OpenCL reject some ops the archs build; the wrapper in
+ # backend_fallback.cpp runs those on the CPU. It reaches into ggml's internal
+ # headers for the backend vtable, hence the private include.
+-if(GGML_HEXAGON OR GGML_OPENCL)
++if(GGML_HEXAGON OR GGML_OPENCL OR GGML_D3D12)
+     target_sources(vla_core PRIVATE src/backend_fallback.cpp)
+     target_include_directories(vla_core SYSTEM PRIVATE ${llama_SOURCE_DIR}/ggml/src)
+     if(GGML_HEXAGON)
+         target_compile_definitions(vla_core PUBLIC GGML_USE_HEXAGON)
+-    else()
++    elseif(GGML_OPENCL)
+         target_compile_definitions(vla_core PUBLIC GGML_USE_OPENCL)
++    else()
++        target_compile_definitions(vla_core PUBLIC GGML_USE_D3D12)
+     endif()
+ endif()
+ 
+diff --git a/src/backend.h b/src/backend.h
+index f54e180..cae9da7 100644
+--- a/src/backend.h
++++ b/src/backend.h
+@@ -56,7 +56,10 @@
+ #ifdef GGML_USE_OPENCL
+ #include "ggml-opencl.h"
+ #endif
+-#if defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL)
++#ifdef GGML_USE_D3D12
++#include "ggml-d3d12.h"
++#endif
++#if defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL) || defined(GGML_USE_D3D12)
+ #include "backend_fallback.h"
+ #endif
+ 
+@@ -69,7 +72,7 @@
+ #endif
+ #include <stdlib.h>  // setenv / _putenv_s
+ #if defined(GGML_USE_SYCL) || defined(GGML_USE_OPENVINO) || \
+-    defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL)
++    defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL) || defined(GGML_USE_D3D12)
+ #include <mutex>
+ #endif
+ 
+@@ -235,7 +238,7 @@ inline ggml_tensor * geglu(ggml_context * ctx, ggml_tensor * gate, ggml_tensor *
+  * `--weight-dtype` still overrides.
+  */
+ inline ggml_type default_weight_dtype(ggml_type arch_default) {
+-#if defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL)
++#if defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL) || defined(GGML_USE_D3D12)
+     return arch_default == GGML_TYPE_BF16 ? GGML_TYPE_F16 : arch_default;
+ #else
+     return arch_default;
+@@ -406,7 +409,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
+             std::fprintf(stderr, "%s: ggml_backend_openvino_init failed; falling back to CPU\n", tag);
+         }
+     }
+-#elif defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL)
++#elif defined(GGML_USE_HEXAGON) || defined(GGML_USE_OPENCL) || defined(GGML_USE_D3D12)
+     {
+         // Both go through the registry: ggml_backend_hexagon_init is declared
+         // but has no definition upstream. VLA_DEVICE indexes the registry's
+@@ -427,7 +430,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
+             hexagon_default_skel_path();
+             ggml_backend_reg_t reg  = ggml_backend_hexagon_reg();
+             const char *       what = "Hexagon";
+-#else
++#elif defined(GGML_USE_OPENCL)
+             // Adreno's "xmem" F16xF32 GEMM prepacks weights into images: it
+             // rounds activations (SmolVLA 5.0e-3 max|delta| against an F32
+             // reference, 2.9e-4 without it) and aborts with CL_OUT_OF_RESOURCES
+@@ -437,6 +440,9 @@ inline Backend backend_init(const char * tag, int n_threads) {
+             std::call_once(xmem_once, [] { setenv_default("GGML_OPENCL_ADRENO_XMEM_GEMM", "0"); });
+             ggml_backend_reg_t reg  = ggml_backend_opencl_reg();
+             const char *       what = "OpenCL";
++#else
++            ggml_backend_reg_t reg  = ggml_backend_d3d12_reg();
++            const char *       what = "D3D12";
+ #endif
+             const int      dev   = backend_device_index();
+             const size_t   n_dev = reg ? ggml_backend_reg_dev_count(reg) : 0;
