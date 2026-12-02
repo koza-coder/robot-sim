@@ -17,3 +17,5 @@ server/*.exe
 server/*.dll
 work/
 __pycache__/
+server/cpu/
+server/d3d12-shader-cache/
