@@ -1,1 +1,1 @@
-Put the files of the release zip's `server\` folder here: `vla-server.exe`, `dxcompiler.dll`, `dxil.dll` (or build `vla-server.exe` yourself with `build/build-windows.sh`).
+Put the files of the release zip's `server\` folder here: `vla-server.exe`, the `ggml*.dll` files, `cpu\`, `dxcompiler.dll`, `dxil.dll` and `d3d12-shader-cache\` (you can build `vla-server.exe` yourself with `build/build-windows.sh`).
