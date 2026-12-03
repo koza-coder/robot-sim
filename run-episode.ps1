@@ -15,6 +15,8 @@ $m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
 if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
 if (-not $m) { Say "FAILED episode: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
 Say "model $m, arch $Arch, task libero_object $TaskId, replay $Replay, episodes $Episodes, start $(Get-Date -Format 'HH:mm:ss')"
+# Octo: its checkpoint holds statistics for several datasets; the server needs the one of the LIBERO task suite (vla.cpp run_libero.sh does the same)
+if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNNORM_DATASET = 'libero_object' }
 $slog = Join-Path $L "server-$stamp.log"
 $srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
 $null = $srv.Handle
@@ -30,11 +32,12 @@ $t0 = Get-Date; $last = -1; $timeout = $false; $limitMin = [math]::Max(20, 3 * $
 while (-not $cli.WaitForExit(5000)) {
   $sec = [int]((Get-Date) - $t0).TotalSeconds
   if ($sec -ge $limitMin * 60) { & taskkill.exe /T /F /PID $cli.Id | Out-Null; $timeout = $true; break }
-  $step = 0; $pl = Select-String -Path $clog -Pattern '^PROGRESS step (\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
-  if ($pl) { $step = [int]$pl.Matches[0].Groups[1].Value }
-  $pct = [math]::Min(100, [int](100 * $step / 500))
   $ep = 1; $el = Select-String -Path $clog -Pattern '^\*\*\* Episode (\d+)/' -ErrorAction SilentlyContinue | Select-Object -Last 1
   if ($el) { $ep = [int]$el.Matches[0].Groups[1].Value }
+  $from = 0; if ($el) { $from = $el.LineNumber }
+  $step = 0; $pl = Select-String -Path $clog -Pattern '^PROGRESS step (\d+)' -ErrorAction SilentlyContinue | Where-Object { $_.LineNumber -gt $from } | Select-Object -Last 1
+  if ($pl) { $step = [int]$pl.Matches[0].Groups[1].Value }
+  $pct = [math]::Min(100, [int](100 * $step / 500))
   Write-Progress -Activity "LIBERO episode $ep of $Episodes (task $TaskId, replay $Replay)" -Status "step $step of max 500, $sec s" -PercentComplete $pct
   if ([int]($sec / 30) -ne $last) { $last = [int]($sec / 30); $bar = ('#' * [int]($pct / 5)).PadRight(20, '.'); Write-Host "[$bar] episode $ep/$Episodes step $step/500 (limit; success ends earlier)  $sec s" }
 }

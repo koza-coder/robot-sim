@@ -18,5 +18,12 @@ def _reset(self):
     _n[0] = 0
     return _rs(self)
 VlaCppClient.get_action, VlaCppClient.reset = _get_action, _reset
+# live 3D window (viewer.py), only when ROBOT_SIM_VIEWER=1
+if os.environ.get("ROBOT_SIM_VIEWER") == "1":
+    try:
+        import live_view
+        live_view.install()
+    except Exception as e:
+        print(f"live view off: {type(e).__name__}: {e}", flush=True)
 sys.argv = [os.path.join(ev, "client", "run_sim_client_direct.py")] + sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")

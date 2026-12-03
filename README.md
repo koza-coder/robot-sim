@@ -6,11 +6,11 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.2.0. Tested on Moore Threads MTT S80 (v0.2.0) and AMD Radeon AI PRO R9700 (v0.1.0). See "Results".
+Status: v0.3.0 (live 3D view; the server is the v0.2.0 one). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
 
-1. Download `robot-sim-v0.2.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.3.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
@@ -37,6 +37,21 @@ Status: v0.2.0. Tested on Moore Threads MTT S80 (v0.2.0) and AMD Radeon AI PRO R
 
 Arguments: `run-episode.bat [arch] [model file] [task id] [replay] [episodes]`. The default is `smolvla smolvla-libero.gguf 0 10 1`. Episodes runs that many of the task's initial states one after another. Replay is the number of actions executed from each predicted 50-action chunk before the server is asked again; 10 is vla.cpp's setting for SmolVLA.
 
+For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets `VLA_OCTO_UNNORM_DATASET=libero_object`, which the server needs to pick the right statistics.
+
+## Live 3D view
+
+`run-episode-view.bat` takes the same arguments as `run-episode.bat` and opens a window that follows the simulation:
+
+- left drag: rotate; right drag: move; wheel: zoom (Shift: the other drag plane);
+- R: reset the camera; Esc: close. The window stays open after the run until you close it.
+
+It draws the newest state, so it can skip simulator steps, and with a slow model the motion pauses while the server computes. The view uses the GPU too and may slow the model a little. If no window appears, the newest `logs\client-*.log` has a line starting with `live view` that names the viewer's own log.
+
+## Disk space
+
+After setup has finished, the `uv-cache` folder (downloaded packages) can be deleted; running episodes does not use it. Running setup again would download the packages again.
+
 ## Results so far
 
 | Date | GPU | Model | Task | Replay | Steps | ms per step (server + client) | Success |
@@ -44,12 +59,14 @@ Arguments: `run-episode.bat [arch] [model file] [task id] [replay] [episodes]`. 
 | 2026-11-12 | AMD Radeon AI PRO R9700 (D3D12), v0.1.0 | SmolVLA (smolvla-libero.gguf) | LIBERO-Object task 0 | 1 | 500 (limit) | 245.31 | 0/1 |
 | 2026-11-15 | AMD Radeon AI PRO R9700 (D3D12), v0.1.0 | SmolVLA | LIBERO-Object task 0 | 10 | - | 27.24 | 1/1 |
 | 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | SmolVLA | LIBERO-Object task 0, 10 episodes | 10 | 138-160 (one failure at 500) | 100.9 | **9/10** |
+| 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | TurboVLA (F32) | LIBERO-Object task 0, 10 episodes | 12 | 128-144 | 15.0-15.8 | **10/10** |
+| 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | Octo-Small (F32) | LIBERO-Object task 0, 10 episodes | 4 | 210-335 (six failures at 500) | 15.9-16.3 | 4/10 |
 
 vla.cpp's reference for SmolVLA on LIBERO-Object is 179/200 = 89.5 % at replay 10 (RTX 3090, CUDA, MuJoCo 3.9.0; see vla.cpp `docs/benchmark/libero.md`). That figure covers all 10 tasks of the suite; the 9/10 here is task 0 alone, so the two are not directly comparable.
 
 "ms per step" is the client's average time to get an action per simulator step. At replay 10 only every tenth step asks the server.
 
-The S80 run used the same server and DLLs and the same client as the release, started by a remote test runner, not by `run-episode.bat`.
+The S80 rows used the release's server, DLLs and client, started by a remote test runner, not by `run-episode.bat`. vla.cpp's own rates (200 episodes) are 100 % for TurboVLA and 8 % for Octo-Small.
 
 ## Build the server yourself (Linux cross-build)
 
@@ -73,6 +90,7 @@ The exe uses the ggml DLLs of the llama.cpp-directx12 v0.7.4 release. Put it in 
 | `setup-libero-windows.bat` / `.ps1` | installs the simulator inside this folder |
 | `run-episode.bat` / `.ps1` | closed-loop episodes: server + client + result |
 | `run_client.py` | starts vla.cpp's LIBERO client with the shipped `vla_pb2.py` (no protoc needed on Windows); prints a progress line every 10 steps |
+| `run-episode-view.bat`, `live_view.py`, `viewer.py` | the live 3D view |
 | `vla_pb2.py` | message format, generated by protoc 3.21.12 from vla.cpp `src/serving/vla.proto` |
 | `render_test.py` | setup step 8: renders one LIBERO scene to `render-test.png` |
 | `build/` | cross-build script and vla.cpp patch |
