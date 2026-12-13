@@ -1,8 +1,8 @@
 #!/bin/bash
 # build-windows.sh: cross-builds server/vla-server.exe (Windows x64) on Debian Linux. The exe uses the ggml DLLs of the
 # llama.cpp-directx12 release zip (ggml.dll, ggml-base.dll, ggml-d3d12.dll, cpu\ggml-cpu-*.dll), which the robot-sim release zip ships in server\.
-# Sources: koza-coder/llama.cpp-directx12 tag v0.7.4 (commit 0c529175b), vla.cpp 1012c05 + vla.cpp-1012c05-dx12.patch + edit_zmq.py
-#          (static libzmq), protobuf 3.21.12, libzmq 4.3.5, cppzmq 4.10.0 (pinned by SHA-256).
+# Sources: koza-coder/llama.cpp-directx12 tag v0.9.0 (commit 7e5b3038c), vla.cpp 1012c05 + vla.cpp-1012c05-dx12.patch + edit_zmq.py
+#          (static libzmq), stb_image.h (public domain, from the v0.8.1 tag: v0.9.0 no longer ships vendor/stb), protobuf 3.21.12, libzmq 4.3.5, cppzmq 4.10.0 (pinned by SHA-256).
 # Needs:   apt install g++-mingw-w64-x86-64-posix g++ cmake ninja-build git curl python3
 # Usage:   bash build/build-windows.sh [WORK_DIR]      (default ./work)  ->  WORK_DIR/out/vla-server.exe
 set -e
@@ -15,10 +15,12 @@ co() { [ -d "$W/src/$1" ] || { git init -q "$W/src/$1"; git -C "$W/src/$1" fetch
 
 # 1 sources at pinned commits + patches
 L=$W/src/llama.cpp; V=$W/src/vla.cpp
-co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git 0c529175b8e782509cca8f2b0ca484f9e002b7aa
+co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git 7e5b3038c16d6ee68c959c9ef62ceb4b7ca51308
 TC=$L/cmake/x86_64-w64-mingw32.cmake
 if [ ! -f $V/.patched ]; then co vla.cpp https://github.com/VinRobotics/vla.cpp.git 1012c05c84343a62dbad381a2913cfe7439b4ed0
-  git -C $V apply $S/vla.cpp-1012c05-dx12.patch; python3 $S/edit_zmq.py $V $P; touch $V/.patched; fi
+  git -C $V apply $S/vla.cpp-1012c05-dx12.patch; python3 $S/edit_zmq.py $V $P
+  get https://raw.githubusercontent.com/koza-coder/llama.cpp-directx12/v0.8.1/vendor/stb/stb_image.h stb_image.h dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
+  cp $D/stb_image.h $V/src/serving/stb_image.h; touch $V/.patched; fi
 
 # 2 dependencies (pinned tarballs), built with the same toolchain as the DLLs
 get https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protobuf-cpp-3.21.12.tar.gz protobuf-cpp-3.21.12.tar.gz 4eab9b524aa5913c6fffb20b2a8abf5ef7f95a80bc0701f3a6dbb4c607f73460
