@@ -18,6 +18,17 @@ def _reset(self):
     _n[0] = 0
     return _rs(self)
 VlaCppClient.get_action, VlaCppClient.reset = _get_action, _reset
+# first initial state (run-episode.ps1 "start" argument): the LIBERO env takes episode_index, the client has no option for it
+_start = int(os.environ.get("ROBOT_SIM_START", "0") or 0)
+if _start:
+    import gymnasium as gym
+    _make = gym.make
+    def _make_start(env_id, *a, **kw):
+        kw.setdefault("episode_index", _start)
+        env = _make(env_id, *a, **kw)
+        print(f"initial states from {env.unwrapped.init_state_id}", flush=True)
+        return env
+    gym.make = _make_start
 # live 3D window (viewer.py), only when ROBOT_SIM_VIEWER=1
 if os.environ.get("ROBOT_SIM_VIEWER") == "1":
     try:
