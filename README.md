@@ -6,11 +6,11 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.4.2 (suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.4.3 (after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
 
-1. Download `robot-sim-v0.4.2-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.4.3-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
@@ -35,9 +35,11 @@ Status: v0.4.2 (suite and start arguments for other LIBERO tasks; live 3D view w
 
    The video and a summary land in `outputs\<time>\`; the logs land in `logs\`.
 
-Arguments: `run-episode.bat [arch] [model file] [task id] [replay] [episodes] [suite] [start]`. The default is `smolvla smolvla-libero.gguf 0 10 1 object 0`. Episodes runs that many of the task's initial states one after another. Replay is the number of actions executed from each predicted 50-action chunk before the server is asked again; 10 is vla.cpp's setting for SmolVLA.
+Arguments: `run-episode.bat [arch] [model file] [task id] [replay] [episodes] [suite] [start] [after]`. The default is `smolvla smolvla-libero.gguf 0 10 1 object 0 0`. Episodes runs that many of the task's initial states one after another. Replay is the number of actions executed from each predicted 50-action chunk before the server is asked again; 10 is vla.cpp's setting for SmolVLA.
 
 Suite picks the LIBERO task suite: `spatial`, `object`, `goal`, `10` (long tasks) or `90`; task id is 0-9 (0-89 for `90`). Every task has 50 stored initial states, and start is the first one used (0-49): `run-episode.bat smolvla smolvla-libero.gguf 3 10 5 goal 20` runs LIBERO-Goal task 3 from initial states 20-24. The same arguments start from the same initial states; change start to see other ones. vla.cpp has published SmolVLA results only for LIBERO-Object.
+
+After is the number of extra simulator steps recorded into the episode video after a success (for example 20): the arm holds still, the gripper keeps its last command and the scene settles; there are no extra model calls. Without it (0) the video ends on the step the task counts as done.
 
 For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets `VLA_OCTO_UNNORM_DATASET` to the suite (`libero_object` by default), which the server needs to pick the right statistics.
 
