@@ -6,11 +6,11 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.3.0 (live 3D view; the server is the v0.2.0 one). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.4.0 (the server is rebuilt on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c; live 3D view from v0.3.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
 
-1. Download `robot-sim-v0.3.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.4.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
@@ -78,10 +78,10 @@ bash build/build-windows.sh work
 What the script does:
 
 1. Downloads protobuf 3.21.12, libzmq 4.3.5 and cppzmq 4.10.0, pinned by SHA-256.
-2. Fetches [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12) at tag v0.7.4 and vla.cpp at commit 1012c05, then applies the vla.cpp patch in `build/`.
+2. Fetches [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12) at tag v0.9.0 and vla.cpp at commit 1012c05, then applies the vla.cpp patch in `build/`.
 3. Builds `work/out/vla-server.exe`.
 
-The exe uses the ggml DLLs of the llama.cpp-directx12 v0.7.4 release. Put it in `server\` of the unpacked robot-sim release zip, which holds those DLLs.
+The exe uses the ggml DLLs of the llama.cpp-directx12 v0.9.0 release. Put it in `server\` of the unpacked robot-sim release zip, which holds those DLLs.
 
 ## Files
 
