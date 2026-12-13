@@ -1,13 +1,18 @@
 # viewer.py (Claude 2026-12-03): live 3D window for the robot simulation. Started by live_view.py, which feeds it pickled messages on stdin:
 #   ('model', mjb_path, task_text)                       a new scene (every episode)
 #   ('state', qpos, mocap_pos, mocap_quat, episode, step) the joint positions after a simulator step
-# Mouse: left drag = rotate, right drag = move, wheel = zoom (Shift = the other plane). Keys: R = reset camera, Esc = close.
+# Mouse: left drag = rotate, right drag = move, wheel = zoom (Shift = the other plane). Keys: C = next view, R = reset camera, Esc = close.
+# Picture in picture: one of three views is big (free 3D view, front camera, wrist camera), the other two are small squares
+# bottom right (square like the images the policy gets). The mouse always moves the free view.
 # The window stays open after the run ends; close it by hand.
 # Test switches: ROBOT_SIM_VIEWER_EXIT=1 closes at end of input; ROBOT_SIM_VIEWER_SNAP=DIR saves snap-N.jpg every 40th state.
 import math, os, pickle, sys, threading
 import numpy as np
 import mujoco
 import glfw
+
+# (label, camera name in the model; None = the free camera)
+VIEWS = (('free view', None), ('front camera', 'agentview'), ('wrist camera', 'robot0_eye_in_hand'))
 
 lock = threading.Lock()
 latest = {'model': None, 'state': None, 'eof': False}
@@ -41,6 +46,9 @@ class View:
         self.task = ''
         self.label = ''
         self.last = (0.0, 0.0)
+        self.main = 0
+        self.views = [(VIEWS[0][0], self.cam)]
+        self.fixed_scene = None
         glfw.set_cursor_pos_callback(win, self.on_move)
         glfw.set_mouse_button_callback(win, self.on_button)
         glfw.set_scroll_callback(win, self.on_scroll)
@@ -57,6 +65,15 @@ class View:
         self.model, self.data = model, mujoco.MjData(model)
         self.scene = mujoco.MjvScene(model, maxgeom=10000)
         self.context = mujoco.MjrContext(model, mujoco.mjtFontScale.mjFONTSCALE_150.value)
+        self.fixed_scene = mujoco.MjvScene(model, maxgeom=10000)   # its own scene: mouse moves use the free view's
+        self.views = [(VIEWS[0][0], self.cam)]
+        for label, name in VIEWS[1:]:
+            i = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA.value, name)
+            if i >= 0:
+                c = mujoco.MjvCamera()
+                c.type = mujoco.mjtCamera.mjCAMERA_FIXED.value
+                c.fixedcamid = i
+                self.views.append((label, c))
         self.task = task
         mujoco.mj_forward(model, self.data)
         if self.home is None:
@@ -93,10 +110,29 @@ class View:
         mujoco.mj_forward(self.model, self.data)
         self.label = 'episode %d   step %d' % (episode, step)
 
+    def render_view(self, camera, rect):
+        scene = self.scene if camera is self.cam else self.fixed_scene
+        mujoco.mjv_updateScene(self.model, self.data, self.opt, None, camera, mujoco.mjtCatBit.mjCAT_ALL.value, scene)
+        mujoco.mjr_render(rect, scene, self.context)
+
+    def text(self, rect, text):
+        mujoco.mjr_overlay(mujoco.mjtFont.mjFONT_NORMAL.value, mujoco.mjtGridPos.mjGRID_TOPLEFT.value, rect, text, '', self.context)
+
     def draw(self, rect):
-        mujoco.mjv_updateScene(self.model, self.data, self.opt, None, self.cam, mujoco.mjtCatBit.mjCAT_ALL.value, self.scene)
-        mujoco.mjr_render(rect, self.scene, self.context)
-        mujoco.mjr_overlay(mujoco.mjtFont.mjFONT_NORMAL.value, mujoco.mjtGridPos.mjGRID_TOPLEFT.value, rect, self.task + '\n' + self.label, '', self.context)
+        main = self.main % len(self.views)
+        label, camera = self.views[main]
+        self.render_view(camera, rect)
+        self.text(rect, self.task + '\n' + self.label + '\n' + label + ' (C: next view)')
+        others = [v for i, v in enumerate(self.views) if i != main]
+        side = max(80, min(int(rect.height * 0.34), int(rect.width * 0.3)))
+        gap, edge = 10, 3
+        x = rect.left + rect.width - side - gap
+        for k, (name, cam) in enumerate(others):
+            y = rect.bottom + gap + (len(others) - 1 - k) * (side + gap)
+            mujoco.mjr_rectangle(mujoco.MjrRect(x - edge, y - edge, side + 2 * edge, side + 2 * edge), 0.9, 0.9, 0.9, 1.0)
+            box = mujoco.MjrRect(x, y, side, side)
+            self.render_view(cam, box)
+            self.text(box, name)
 
     def snapshot(self, path):
         import imageio
@@ -141,6 +177,8 @@ class View:
             glfw.set_window_should_close(win, True)
         elif key == glfw.KEY_R:
             self.reset_camera()
+        elif key == glfw.KEY_C:
+            self.main = (self.main + 1) % len(self.views)
 
 
 def main():

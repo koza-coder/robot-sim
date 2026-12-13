@@ -6,11 +6,11 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.4.0 (the server is rebuilt on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c; live 3D view from v0.3.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.4.1 (live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
 
-1. Download `robot-sim-v0.4.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.4.1-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
@@ -44,6 +44,7 @@ For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets
 `run-episode-view.bat` takes the same arguments as `run-episode.bat` and opens a window that follows the simulation:
 
 - left drag: rotate; right drag: move; wheel: zoom (Shift: the other drag plane);
+- the front camera and the wrist camera are drawn as small pictures at the bottom right; C switches the big view (free view, front camera, wrist camera);
 - R: reset the camera; Esc: close. The window stays open after the run until you close it.
 
 It draws the newest state, so it can skip simulator steps, and with a slow model the motion pauses while the server computes. The view uses the GPU too and may slow the model a little. If no window appears, the newest `logs\client-*.log` has a line starting with `live view` that names the viewer's own log.
