@@ -1,0 +1,325 @@
+# interactive.py (Claude 2026-12-14): interactive robot console. Opens the live 3D window (viewer.py) with a command line,
+# a 3ds Max style toolbar (select / move / rotate objects, play/pause, stop) and the scene's known commands.
+# You type an instruction; the robot (SmolVLA via vla-server) runs it until LIBERO says it is done (known commands only),
+# you stop it, or the step limit. The scene does not reset between commands, so commands can be chained.
+# Pause (Space) -> move/rotate objects with the toolbar tools -> resume (Space): the robot re-plans from the new scene.
+# Commands can also be typed into this console: plain text = a command; /pause /resume /stop /scene /layout /quit.
+# usage: python interactive.py [--suite goal] [--task 0] [--start 0] [--vla-addr tcp://127.0.0.1:5555] [--max-steps 300]
+#                              [--replay 10] [--video DIR]
+import argparse, json, os, pickle, queue, subprocess, sys, tempfile, threading, time
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+import vla_pb2  # noqa: F401  (vla_cpp_client._load_pb returns this module from sys.modules)
+ev = os.path.join(here, 'vla-eval', 'eval')
+sys.path.insert(0, ev)
+import numpy as np
+import mujoco
+from client.vla_cpp_client import VlaCppClient
+from client.adapters import LeRobotPipelineAdapter
+from sim.libero.libero_env import LiberoEnv
+
+
+def log(text):
+    print('%s %s' % (time.strftime('%H:%M:%S'), text), flush=True)
+
+
+def flat_names(d):
+    out = set()
+    for v in (d or {}).values():
+        out.update(v if isinstance(v, (list, tuple)) else [v])
+    return out
+
+
+class Viewer:
+    """viewer.py as a child process: pickles to its stdin, JSON lines back from its stdout."""
+
+    def __init__(self, inbox, log_path):
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+        if sys.platform.startswith('linux') and env.get('WAYLAND_DISPLAY') and not env.get('DISPLAY'):
+            env.setdefault('PYGLFW_LIBRARY_VARIANT', 'wayland')
+        self.dir = tempfile.mkdtemp(prefix='robot-sim-view-')
+        self.log = open(log_path or os.path.join(self.dir, 'viewer.log'), 'w')
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        self.proc = subprocess.Popen([sys.executable, os.path.join(here, 'viewer.py')], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=self.log, env=env, creationflags=flags)
+        self.count = 0
+        threading.Thread(target=self._read, args=(inbox,), daemon=True).start()
+        log('window: started, log %s' % self.log.name)
+
+    def _read(self, inbox):
+        for line in self.proc.stdout:
+            try:
+                inbox.put(json.loads(line))
+            except ValueError:
+                pass
+        inbox.put({'t': 'quit', 'why': 'window closed'})
+
+    def send(self, msg):
+        if self.proc.poll() is not None:
+            return
+        try:
+            pickle.dump(msg, self.proc.stdin, protocol=4)
+            self.proc.stdin.flush()
+        except OSError:
+            pass
+
+    def scene(self, model, task):
+        self.count += 1
+        path = os.path.join(self.dir, 'scene-%d.mjb' % self.count)
+        mujoco.mj_saveModel(model, path, None)
+        self.send(('model', path, task))
+
+
+def console(inbox):
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith('/'):
+            word = line[1:].split()[0].lower()
+            inbox.put({'t': {'pause': 'toggle', 'resume': 'toggle'}.get(word, word), 'want': word})
+        else:
+            inbox.put({'t': 'cmd', 'text': line})
+
+
+class Session:
+    def __init__(self, a):
+        self.a = a
+        self.suite = 'libero_' + a.suite if not a.suite.startswith('libero_') else a.suite
+        self.task = a.task
+        self.inbox = queue.Queue()
+        client = VlaCppClient(vla_addr=a.vla_addr, arch='smolvla', tokenizer_name=None, image_size=None, max_state_dim=None,
+                              real_action_dim=7, image_keys=['observation.images.image', 'observation.images.image2'],
+                              max_length=None, recv_timeout_ms=a.timeout * 1000, n_action_steps=a.replay, stats_json=None,
+                              bitvla_unnorm_key=None)
+        self.policy = LeRobotPipelineAdapter(client=client)
+        self.view = Viewer(self.inbox, a.viewer_log)
+        self.env = None
+        self.mode, self.command, self.goal, self.step, self.result, self.ms = 'idle', '', None, 0, '', 0.0
+        self.replan = False
+        self.t_model = self.t_rest = 0.0
+        self.make_env(a.start)
+
+    # ---- scene
+    def make_env(self, start):
+        if self.env is not None:
+            self.env.close()
+        t0 = time.time()
+        video = os.path.join(self.a.video, '%s-task%d' % (self.suite, self.task)) if self.a.video else None
+        if video:
+            os.makedirs(video, exist_ok=True)
+        self.env = LiberoEnv(self.suite, self.task, output_video_dir=video, episode_index=start)
+        self.scene_text = self.env.task_description
+        self.known = self.known_commands()
+        log('scene: %s task %d "%s" (%.1f s), known commands: %d' % (self.suite, self.task, self.scene_text, time.time() - t0, len(self.known)))
+        self.new_layout(first=True)
+
+    def new_layout(self, first=False):
+        obs, _ = self.env.reset()
+        self.inner.ignore_done = True          # chained commands: no 1000-step horizon
+        self.obs = obs
+        self.policy.reset()
+        self.mode, self.command, self.goal, self.step, self.result = 'idle', '', None, 0, ''
+        self.view.scene(self.model, self.scene_text)
+        self.send_state()
+        self.send_ui()
+        if not first:
+            log('layout: initial state %d' % (self.env.init_state_id - 1))
+
+    @property
+    def inner(self):
+        return self.env._env.env
+
+    @property
+    def model(self):
+        m = self.inner.sim.model
+        return getattr(m, '_model', m)
+
+    @property
+    def data(self):
+        d = self.inner.sim.data
+        return getattr(d, '_data', d)
+
+    def known_commands(self):
+        from libero.libero import get_libero_path
+        from libero.libero.envs.bddl_utils import robosuite_parse_problem
+        here_objs = flat_names(self.inner.parsed_problem.get('objects')) | flat_names(self.inner.parsed_problem.get('fixtures'))
+        out = {}
+        suite = self.env.task_suite
+        order = [self.task] + [i for i in range(suite.n_tasks) if i != self.task]
+        for i in order:
+            t = suite.get_task(i)
+            try:
+                prob = robosuite_parse_problem(os.path.join(get_libero_path('bddl_files'), t.problem_folder, t.bddl_file))
+            except Exception:
+                continue
+            objs = flat_names(prob.get('objects')) | flat_names(prob.get('fixtures'))
+            if objs == here_objs and t.language not in out:
+                out[t.language] = prob['goal_state']
+        return out
+
+    # ---- viewer traffic
+    def send_state(self):
+        d = self.data
+        self.view.send(('state', d.qpos.copy(), d.mocap_pos.copy(), d.mocap_quat.copy(), 1, self.step))
+
+    def send_ui(self):
+        self.view.send(('ui', {'mode': self.mode, 'command': self.command, 'step': self.step, 'max_steps': self.a.max_steps,
+                               'ms': self.ms, 'result': self.result, 'known': list(self.known), 'goal_known': self.goal is not None,
+                               'scene': '%s task %d: %s' % (self.suite.replace('libero_', ''), self.task, self.scene_text)}))
+
+    # ---- requests
+    def handle(self, m):
+        t = m.get('t')
+        if t == 'cmd':
+            text = ' '.join(str(m.get('text', '')).split())
+            if not text:
+                return True
+            match = {k.lower(): k for k in self.known}.get(text.lower().rstrip('.'))
+            self.command = match or text
+            self.goal = self.known.get(match) if match else None
+            self.env.task_description = self.command
+            self.policy.reset()
+            self.step, self.result, self.ms, self.mode, self.replan = 0, '', 0.0, 'running', False
+            self.t_model = self.t_rest = 0.0
+            log('command: "%s" (%s)' % (self.command, 'known: LIBERO checks DONE' if self.goal else 'free text: no DONE check, stop it yourself'))
+        elif t == 'toggle':
+            want = m.get('want')
+            if self.mode == 'running' and want != 'resume':
+                self.mode = 'paused'
+                log('paused at step %d' % self.step)
+            elif self.mode == 'paused' and want != 'pause':
+                self.mode = 'running'
+                if self.replan:
+                    self.policy.reset()        # objects moved: drop the rest of the old action chunk, ask the model again
+                    self.replan = False
+                log('resumed at step %d' % self.step)
+        elif t == 'stop':
+            if self.mode != 'idle':
+                self.mode, self.result = 'idle', 'STOPPED'
+                self.policy.reset()
+                log('stopped at step %d %s' % (self.step, self.timing()))
+        elif t == 'scene':
+            self.task = (self.task + 1) % self.env.task_suite.n_tasks
+            self.make_env(0)
+        elif t == 'layout':
+            self.new_layout()
+        elif t == 'move':
+            self.move(m)
+        elif t == 'quit':
+            log('quit (%s)' % m.get('why', 'asked'))
+            return False
+        self.send_ui()
+        return True
+
+    def move(self, m):
+        if self.mode == 'running':
+            log('move refused: the robot is running')
+            return
+        b = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY.value, m.get('body', ''))
+        if b < 0 or self.model.body_jntnum[b] < 1:
+            log('move refused: no movable body %s' % m.get('body'))
+            return
+        j = self.model.body_jntadr[b]
+        if self.model.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE.value:
+            log('move refused: %s has no free joint' % m.get('body'))
+            return
+        qa, da = self.model.jnt_qposadr[j], self.model.jnt_dofadr[j]
+        quat = np.asarray(m['quat'], float)
+        self.data.qpos[qa:qa + 3] = m['pos']
+        self.data.qpos[qa + 3:qa + 7] = quat / np.linalg.norm(quat)
+        self.data.qvel[da:da + 6] = 0
+        mujoco.mj_forward(self.model, self.data)
+        self.replan = True
+        self.obs = self.env._format_raw_obs(self.inner._get_observations(force_update=True))
+        log('moved %s to %s' % (m.get('body'), np.round(self.data.qpos[qa:qa + 3], 3).tolist()))
+        self.send_state()
+
+    # ---- robot
+    def timing(self):
+        n = max(1, self.step)
+        return '(model %.1f s, simulator + window + video %.1f s = %.0f ms per step)' % (self.t_model, self.t_rest, 1000 * self.t_rest / n)
+
+    def run_step(self):
+        t0 = time.time()
+        action = self.policy.get_action(self.obs)
+        dt = time.time() - t0
+        if dt > 0.05:
+            self.ms = dt * 1000
+        self.t_model += dt
+        t1 = time.time()
+        raw, _r, _d, _i = self.env._env.step(action)
+        self.obs = self.env._format_raw_obs(raw)
+        self.env._append_video_frame(self.obs)
+        self.step += 1
+        self.send_state()
+        self.t_rest += time.time() - t1
+        if self.goal is not None:
+            self.inner.parsed_problem['goal_state'] = self.goal
+            try:
+                done = bool(self.env._env.check_success())
+            except Exception as e:
+                log('DONE check failed (%s: %s), switched off for this command' % (type(e).__name__, e))
+                self.goal, done = None, False
+            if done:
+                self.mode, self.result = 'idle', 'DONE'
+                log('DONE after %d steps: "%s" %s' % (self.step, self.command, self.timing()))
+        if self.mode == 'running' and self.step >= self.a.max_steps:
+            self.mode = 'idle'
+            self.result = 'NOT DONE (step limit)' if self.goal is not None else 'step limit'
+            log('%s after %d steps: "%s" %s' % (self.result, self.step, self.command, self.timing()))
+        self.send_ui()
+
+    def loop(self):
+        threading.Thread(target=console, args=(self.inbox,), daemon=True).start()
+        while True:
+            try:
+                msgs = [self.inbox.get(timeout=None if self.mode != 'running' else 0)]
+            except queue.Empty:
+                msgs = []
+            while True:
+                try:
+                    msgs.append(self.inbox.get_nowait())
+                except queue.Empty:
+                    break
+            for m in msgs:
+                if not self.handle(m):
+                    return
+            if self.mode == 'running':
+                self.run_step()
+
+    def close(self):
+        try:
+            self.env.close()
+        except Exception:
+            pass
+        try:
+            self.view.proc.stdin.close()
+        except OSError:
+            pass
+
+
+def main():
+    p = argparse.ArgumentParser(description='interactive robot console (LIBERO + SmolVLA via vla-server)')
+    p.add_argument('--suite', default='goal', help='goal, spatial, object, 10 or 90 (default goal: 10 commands share one kitchen)')
+    p.add_argument('--task', type=int, default=0, help='scene = this task of the suite (default 0)')
+    p.add_argument('--start', type=int, default=0, help='initial layout (0-49)')
+    p.add_argument('--vla-addr', default='tcp://127.0.0.1:5555')
+    p.add_argument('--max-steps', type=int, default=300, help='step limit per command (default 300)')
+    p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
+    p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
+    p.add_argument('--video', default=None, help='folder for an mp4 of the session (optional)')
+    p.add_argument('--viewer-log', default=None)
+    a = p.parse_args()
+    s = Session(a)
+    log('ready: type a command in the window (T) or here; Space pauses, S stops, Esc closes the window')
+    try:
+        s.loop()
+    except KeyboardInterrupt:
+        log('interrupted (Ctrl-C): closing the scene')
+    finally:
+        s.close()
+
+
+if __name__ == '__main__':
+    main()

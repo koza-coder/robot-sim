@@ -1,0 +1,37 @@
+# run-interactive.ps1 (Claude 2026-12-14): interactive robot console. Starts the DX12 vla-server (as run-episode.ps1) and interactive.py,
+# which opens the live 3D window. In the window: T (or Enter) type a command + Enter, 1-9,0 a known command of the scene,
+# Space pause/resume, S stop, N next scene, L next layout; toolbar top right like 3ds Max: Select (Q), Select and Move (W),
+# Select and Rotate (E). Objects move while the robot is paused or idle: pause -> drag arrows/rings or the object -> Space.
+# Commands can also be typed into this console window (plain text; /pause /resume /stop /scene /layout /quit).
+# Usage: run-interactive.bat [suite] [task-id] [start] [max-steps] [model file]   default: goal 0 0 300 smolvla-libero.gguf
+# suite goal = 10 commands share one kitchen (best for chaining); spatial, object, 10, 90 also work.
+param([string] $Suite = 'goal', [int] $TaskId = 0, [int] $Start = 0, [int] $MaxSteps = 300, [string] $Model = 'smolvla-libero.gguf')
+$ErrorActionPreference = 'Stop'
+$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$S = $Suite.ToLower() -replace '^libero_', ''
+if ($S -notin @('spatial', 'object', 'goal', '10', '90')) { Write-Host "FAILED interactive: suite '$Suite' unknown (spatial, object, goal, 10, 90)"; exit 1 }
+$maxTask = if ($S -eq '90') { 89 } else { 9 }
+if ($TaskId -lt 0 -or $TaskId -gt $maxTask) { Write-Host "FAILED interactive: task-id $TaskId out of range 0-$maxTask"; exit 1 }
+if ($Start -lt 0 -or $Start -gt 49) { Write-Host "FAILED interactive: start $Start out of range 0-49"; exit 1 }
+if (-not (Test-Path (Join-Path $R 'SETUP-DONE.txt'))) { Write-Host 'FAILED interactive: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
+$m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
+if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
+if (-not $m) { Write-Host "FAILED interactive: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
+$slog = Join-Path $L "server-$stamp.log"; $clog = Join-Path $L "interactive-$stamp.log"
+Write-Host "model $m, scene libero_$S task $TaskId, layout $Start, step limit $MaxSteps per command, start $(Get-Date -Format 'HH:mm:ss')"
+$srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
+$null = $srv.Handle
+try {
+  $ready = $false
+  for ($i = 0; $i -lt 300; $i++) { Start-Sleep 1; if ($srv.HasExited) { break }; if ((Test-Path $slog) -and (Select-String -Path $slog -Pattern 'ready\.' -Quiet)) { $ready = $true; break } }
+  if (-not $ready) { Write-Host 'FAILED interactive: server not ready after 300 s (see logs)'; Get-Content $slog, "$slog.err" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Out-Host; exit 1 }
+  Write-Host "server ready after $i s. Opening the window ..."
+  $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
+  $ErrorActionPreference = 'Continue'
+  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $R 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
+  Write-Host "end $(Get-Date -Format 'HH:mm:ss'); logs: $clog"
+} finally {
+  if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }
+}
