@@ -49,7 +49,7 @@ For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets
 
 - left drag: rotate; right drag: move; wheel: zoom (Shift: the other drag plane);
 - the front camera and the wrist camera are drawn as small pictures at the bottom right; C switches the big view (free view, front camera, wrist camera);
-- R: reset the camera; Esc: close. The window stays open after the run until you close it.
+- V (and R in Watch mode): reset the camera; R in the interactive console: back to the layout shown; Esc: close. The window stays open after the run until you close it.
 
 It draws the newest state, so it can skip simulator steps, and with a slow model the motion pauses while the server computes. The view uses the GPU too and may slow the model a little. If no window appears, the newest `logs\client-*.log` has a line starting with `live view` that names the viewer's own log.
 

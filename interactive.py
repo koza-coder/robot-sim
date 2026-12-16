@@ -3,7 +3,7 @@
 # You type an instruction; the robot (SmolVLA via vla-server) runs it until LIBERO says it is done (known commands only),
 # you stop it, or the step limit. The scene does not reset between commands, so commands can be chained.
 # Pause (Space) -> move/rotate objects with the toolbar tools -> resume (Space): the robot re-plans from the new scene.
-# Commands can also be typed into this console: plain text = a command; /pause /resume /stop /scene /layout /quit.
+# Commands can also be typed into this console: plain text = a command; /pause /resume /stop /reset /scene /layout /quit.
 # usage: python interactive.py [--suite goal] [--task 0] [--start 0] [--vla-addr tcp://127.0.0.1:5555] [--max-steps 300]
 #                              [--replay 10] [--video DIR]
 import argparse, json, os, pickle, queue, subprocess, sys, tempfile, threading, time
@@ -77,7 +77,7 @@ def console(inbox):
             continue
         if line.startswith('/'):
             word = line[1:].split()[0].lower()
-            inbox.put({'t': {'pause': 'toggle', 'resume': 'toggle'}.get(word, word), 'want': word})
+            inbox.put({'t': {'pause': 'toggle', 'resume': 'toggle', 'reset': 'same'}.get(word, word), 'want': word})
         else:
             inbox.put({'t': 'cmd', 'text': line})
 
@@ -204,6 +204,9 @@ class Session:
             self.task = (self.task + 1) % self.env.task_suite.n_tasks
             self.make_env(0)
         elif t == 'layout':
+            self.new_layout()
+        elif t == 'same':  # R / reset: the layout shown now again (reset() moves on to the next stored layout)
+            self.env.init_state_id -= getattr(self.env, '_reset_stride', 1)
             self.new_layout()
         elif t == 'move':
             self.move(m)

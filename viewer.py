@@ -2,7 +2,7 @@
 #   ('model', mjb_path, task_text)                       a new scene (every episode)
 #   ('state', qpos, mocap_pos, mocap_quat, episode, step) the joint positions after a simulator step
 #   ('ui', dict)                                          interactive.py only: mode, command, step, result, known commands ...
-# Mouse: left drag = rotate, right drag = move, wheel = zoom (Shift = the other plane). Keys: C = next view, R = reset camera, Esc = close.
+# Mouse: left drag = rotate, right drag = move, wheel = zoom (Shift = the other plane). Keys: C = next view, V = reset camera (R too, except in the interactive console: there R resets the layout), Esc = close.
 # Picture in picture: one of three views is big (free 3D view, front camera, wrist camera), the other two are small squares
 # bottom right (square like the images the policy gets). The mouse always moves the free view.
 # Interactive mode (after the first 'ui' message, started by interactive.py): toolbar top right like 3ds Max
@@ -386,8 +386,8 @@ class View:
         if self.typing:
             bottom.append('> ' + self.typed + '_      (Enter = run, Esc = cancel)')
         else:
-            bottom.append('T type  1-9,0 known  Space pause  S stop  N scene  L layout')
-            bottom.append('Q select  W move  E rotate  C view  R camera  Esc quit')
+            bottom.append('T type  1-9,0 known  Space pause  S stop  R reset  N scene  L layout')
+            bottom.append('Q select  W move  E rotate  C view  V camera  Esc quit')
         self.text(rect, '\n'.join(bottom), mujoco.mjtGridPos.mjGRID_BOTTOMLEFT.value)
         names = {'select': 'Select (Q)', 'move': 'Select and Move (W)', 'rotate': 'Select and Rotate (E)'}
         below = mujoco.MjrRect(rect.left, rect.bottom, rect.width - 10, max(1, rect.height - 62))
@@ -716,8 +716,10 @@ class View:
             return
         if key == glfw.KEY_ESCAPE:
             close_window(win)
-        elif key == glfw.KEY_R:
+        elif key == glfw.KEY_V or (key == glfw.KEY_R and self.ui is None):
             self.reset_camera()
+        elif key == glfw.KEY_R:
+            send(t='same')  # interactive: the current layout again
         elif key == glfw.KEY_C:
             self.main = (self.main + 1) % len(self.views)
         if self.ui is None:
@@ -778,7 +780,7 @@ def script_runner(view, lines, snapdir):
         view.on_button(view.win, glfw.MOUSE_BUTTON_LEFT, glfw.RELEASE, 0)
 
     keys = {'T': glfw.KEY_T, 'ENTER': glfw.KEY_ENTER, 'SPACE': glfw.KEY_SPACE, 'S': glfw.KEY_S, 'Q': glfw.KEY_Q, 'W': glfw.KEY_W,
-            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'R': glfw.KEY_R, 'C': glfw.KEY_C, 'ESCAPE': glfw.KEY_ESCAPE}
+            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'R': glfw.KEY_R, 'V': glfw.KEY_V, 'C': glfw.KEY_C, 'ESCAPE': glfw.KEY_ESCAPE}
     for raw in lines:
         line = raw.strip()
         if not line or line.startswith('#'):
