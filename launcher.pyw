@@ -2,7 +2,7 @@
 # Starts run-episode.ps1 or run-interactive.ps1 with the chosen values and shows their output. Start: run-gui.bat.
 import ast, json, os, queue, subprocess, sys, threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.join(HERE, 'launcher-settings.json')
@@ -185,5 +185,9 @@ class App:
 
 if __name__ == '__main__':
     root = tk.Tk()
+    for name in font.names(root):  # all standard fonts 25 % bigger (negative size = pixels, keeps its sign)
+        f = font.nametofont(name, root)
+        size = f.cget('size')
+        f.configure(size=-(-abs(size) * 5 // 4) * (1 if size > 0 else -1))  # rounded up: at least +25 %
     App(root)
     root.mainloop()
