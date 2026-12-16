@@ -108,9 +108,6 @@ class App:
             w.configure(state='disabled' if inter else 'normal')
         for w in self.in_widgets:
             w.configure(state='normal' if inter else 'disabled')
-        self.model.configure(state='disabled' if inter else 'readonly')  # the console drives SmolVLA only
-        if inter:
-            self.model.current(0)
 
     def say(self, text):
         self.out.configure(state='normal')
@@ -133,7 +130,7 @@ class App:
                    'steps': steps, 'after': after, 'view': self.view.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.mode.get() == 'interactive':
-            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model]
+            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay]
         else:
             ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after]
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'

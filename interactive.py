@@ -15,7 +15,7 @@ sys.path.insert(0, ev)
 import numpy as np
 import mujoco
 from client.vla_cpp_client import VlaCppClient
-from client.adapters import LeRobotPipelineAdapter
+from client.adapters import LeRobotPipelineAdapter, Evo1PipelineAdapter, OctoPipelineAdapter
 from sim.libero.libero_env import LiberoEnv
 
 
@@ -88,11 +88,12 @@ class Session:
         self.suite = 'libero_' + a.suite if not a.suite.startswith('libero_') else a.suite
         self.task = a.task
         self.inbox = queue.Queue()
-        client = VlaCppClient(vla_addr=a.vla_addr, arch='smolvla', tokenizer_name=None, image_size=None, max_state_dim=None,
+        client = VlaCppClient(vla_addr=a.vla_addr, arch=a.arch, tokenizer_name=None, image_size=None, max_state_dim=None,
                               real_action_dim=7, image_keys=['observation.images.image', 'observation.images.image2'],
                               max_length=None, recv_timeout_ms=a.timeout * 1000, n_action_steps=a.replay, stats_json=None,
                               bitvla_unnorm_key=None)
-        self.policy = LeRobotPipelineAdapter(client=client)
+        adapter = {'evo1': Evo1PipelineAdapter, 'octo': OctoPipelineAdapter}.get(a.arch, LeRobotPipelineAdapter)  # as vla.cpp's LIBERO client
+        self.policy = adapter(client=client)
         self.view = Viewer(self.inbox, a.viewer_log)
         self.env = None
         self.mode, self.command, self.goal, self.step, self.result, self.ms = 'idle', '', None, 0, '', 0.0
@@ -306,6 +307,7 @@ def main():
     p.add_argument('--start', type=int, default=0, help='initial layout (0-49)')
     p.add_argument('--vla-addr', default='tcp://127.0.0.1:5555')
     p.add_argument('--max-steps', type=int, default=300, help='step limit per command (default 300)')
+    p.add_argument('--arch', default='smolvla', help='model type: smolvla, turbovla, evo1, octo (default smolvla)')
     p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
     p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
     p.add_argument('--video', default=None, help='folder for an mp4 of the session (optional)')

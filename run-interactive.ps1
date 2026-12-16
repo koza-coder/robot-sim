@@ -3,9 +3,9 @@
 # Space pause/resume, S stop, N next scene, L next layout; toolbar top right like 3ds Max: Select (Q), Select and Move (W),
 # Select and Rotate (E). Objects move while the robot is paused or idle: pause -> drag arrows/rings or the object -> Space.
 # Commands can also be typed into this console window (plain text; /pause /resume /stop /scene /layout /quit).
-# Usage: run-interactive.bat [suite] [task-id] [start] [max-steps] [model file]   default: goal 0 0 300 smolvla-libero.gguf
+# Usage: run-interactive.bat [suite] [task-id] [start] [max-steps] [model file] [arch] [replay]   default: goal 0 0 300 smolvla-libero.gguf smolvla 10
 # suite goal = 10 commands share one kitchen (best for chaining); spatial, object, 10, 90 also work.
-param([string] $Suite = 'goal', [int] $TaskId = 0, [int] $Start = 0, [int] $MaxSteps = 300, [string] $Model = 'smolvla-libero.gguf')
+param([string] $Suite = 'goal', [int] $TaskId = 0, [int] $Start = 0, [int] $MaxSteps = 300, [string] $Model = 'smolvla-libero.gguf', [string] $Arch = 'smolvla', [int] $Replay = 10)
 $ErrorActionPreference = 'Stop'
 $R = Split-Path -Parent $MyInvocation.MyCommand.Path
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
@@ -21,6 +21,7 @@ if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\
 if (-not $m) { Write-Host "FAILED interactive: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
 $slog = Join-Path $L "server-$stamp.log"; $clog = Join-Path $L "interactive-$stamp.log"
 Write-Host "model $m, scene libero_$S task $TaskId, layout $Start, step limit $MaxSteps per command, start $(Get-Date -Format 'HH:mm:ss')"
+if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNNORM_DATASET = "libero_$S" }  # as run-episode.ps1
 $srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
 $null = $srv.Handle
 try {
@@ -30,7 +31,7 @@ try {
   Write-Host "server ready after $i s. Opening the window ..."
   $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
   $ErrorActionPreference = 'Continue'
-  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $R 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
+  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $R 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --arch $Arch --replay $Replay --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
   Write-Host "end $(Get-Date -Format 'HH:mm:ss'); logs: $clog"
 } finally {
   if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }
