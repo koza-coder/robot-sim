@@ -9,7 +9,7 @@ SETTINGS = os.path.join(HERE, 'launcher-settings.json')
 SUITES = [('goal', 'Goal - 10 commands in one kitchen'), ('object', 'Object - pick a grocery item into the basket'),
           ('spatial', 'Spatial - which black bowl goes on the plate'), ('10', 'Long - 10 two-step tasks'), ('90', '90 - many scenes')]
 MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbovla', 'turbovla-libero-f32.gguf', 12),
-          ('Octo-small', 'octo', 'octo-small-libero-f32.gguf', 4)]
+          ('Evo-1 (slow)', 'evo1', 'evo1-libero.gguf', 14), ('Octo-small (weak)', 'octo', 'octo-small-libero-f32.gguf', 4)]
 TASK_MAP = os.path.join(HERE, 'LIBERO', 'libero', 'libero', 'benchmark', 'libero_suite_task_map.py')
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
