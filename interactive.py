@@ -3,7 +3,8 @@
 # You type an instruction; the robot (SmolVLA via vla-server) runs it until LIBERO says it is done (known commands only),
 # you stop it, or the step limit. The scene does not reset between commands, so commands can be chained.
 # Pause (Space) -> move/rotate objects with the toolbar tools -> resume (Space): the robot re-plans from the new scene.
-# Commands can also be typed into this console: plain text = a command; /pause /resume /stop /reset /scene /layout /quit.
+# A (auto reset) on: the layout is reset before a command if another command ran since the last reset.
+# Commands can also be typed into this console: plain text = a command; /pause /resume /stop /reset /scene /layout /auto /quit.
 # usage: python interactive.py [--suite goal] [--task 0] [--start 0] [--vla-addr tcp://127.0.0.1:5555] [--max-steps 300]
 #                              [--replay 10] [--video DIR]
 import argparse, json, os, pickle, queue, subprocess, sys, tempfile, threading, time
@@ -15,7 +16,7 @@ sys.path.insert(0, ev)
 import numpy as np
 import mujoco
 from client.vla_cpp_client import VlaCppClient
-from client.adapters import LeRobotPipelineAdapter, Evo1PipelineAdapter, OctoPipelineAdapter
+from client.adapters import LeRobotPipelineAdapter, Evo1PipelineAdapter, OctoPipelineAdapter, Gr00tPipelineAdapter
 from sim.libero.libero_env import LiberoEnv
 
 
@@ -88,16 +89,18 @@ class Session:
         self.suite = 'libero_' + a.suite if not a.suite.startswith('libero_') else a.suite
         self.task = a.task
         self.inbox = queue.Queue()
-        client = VlaCppClient(vla_addr=a.vla_addr, arch=a.arch, tokenizer_name=None, image_size=None, max_state_dim=None,
+        client = VlaCppClient(vla_addr=a.vla_addr, arch=a.arch, tokenizer_name=a.tokenizer, image_size=None, max_state_dim=None,
                               real_action_dim=7, image_keys=['observation.images.image', 'observation.images.image2'],
-                              max_length=None, recv_timeout_ms=a.timeout * 1000, n_action_steps=a.replay, stats_json=None,
+                              max_length=None, recv_timeout_ms=a.timeout * 1000, n_action_steps=a.replay, stats_json=a.stats_json,
                               bitvla_unnorm_key=None)
-        adapter = {'evo1': Evo1PipelineAdapter, 'octo': OctoPipelineAdapter}.get(a.arch, LeRobotPipelineAdapter)  # as vla.cpp's LIBERO client
+        adapter = {'evo1': Evo1PipelineAdapter, 'octo': OctoPipelineAdapter, 'gr00t_n1_6': Gr00tPipelineAdapter}.get(a.arch, LeRobotPipelineAdapter)  # as vla.cpp's LIBERO client
         self.policy = adapter(client=client)
         self.view = Viewer(self.inbox, a.viewer_log)
         self.env = None
         self.mode, self.command, self.goal, self.step, self.result, self.ms = 'idle', '', None, 0, '', 0.0
         self.replan = False
+        self.auto_reset, self.used = a.auto_reset, False   # used = a command ran since the last reset
+        self.sent = None                       # the instruction the model got last (logged when it changes)
         self.t_model = self.t_rest = 0.0
         self.make_env(a.start)
 
@@ -116,9 +119,11 @@ class Session:
         self.new_layout(first=True)
 
     def new_layout(self, first=False):
+        self.env.task_description = self.scene_text      # forget the last command
         obs, _ = self.env.reset()
         self.inner.ignore_done = True          # chained commands: no 1000-step horizon
         self.obs = obs
+        self.used, self.replan, self.sent = False, False, None
         self.policy.reset()
         self.mode, self.command, self.goal, self.step, self.result = 'idle', '', None, 0, ''
         self.view.scene(self.model, self.scene_text)
@@ -167,7 +172,8 @@ class Session:
     def send_ui(self):
         self.view.send(('ui', {'mode': self.mode, 'command': self.command, 'step': self.step, 'max_steps': self.a.max_steps,
                                'ms': self.ms, 'result': self.result, 'known': list(self.known), 'goal_known': self.goal is not None,
-                               'scene': '%s task %d: %s' % (self.suite.replace('libero_', ''), self.task, self.scene_text)}))
+                               'auto_reset': self.auto_reset,
+                               'scene': '%s %d, layout %d' % (self.suite.replace('libero_', ''), self.task, self.env.init_state_id - 1)}))
 
     # ---- requests
     def handle(self, m):
@@ -176,10 +182,17 @@ class Session:
             text = ' '.join(str(m.get('text', '')).split())
             if not text:
                 return True
+            if self.auto_reset and self.used:
+                log('auto reset')
+                self.same_layout()
             match = {k.lower(): k for k in self.known}.get(text.lower().rstrip('.'))
             self.command = match or text
             self.goal = self.known.get(match) if match else None
             self.env.task_description = self.command
+            # self.obs was made before this command and still carries the previous instruction: without this line the
+            # model's first answer (all --replay actions of it) is for the previous command
+            self.obs = dict(self.obs, task_description=self.command)
+            self.used, self.sent = True, None
             self.policy.reset()
             self.step, self.result, self.ms, self.mode, self.replan = 0, '', 0.0, 'running', False
             self.t_model = self.t_rest = 0.0
@@ -206,8 +219,10 @@ class Session:
         elif t == 'layout':
             self.new_layout()
         elif t == 'same':  # R / reset: the layout shown now again (reset() moves on to the next stored layout)
-            self.env.init_state_id -= getattr(self.env, '_reset_stride', 1)
-            self.new_layout()
+            self.same_layout()
+        elif t == 'auto':
+            self.auto_reset = not self.auto_reset
+            log('auto reset before a command: %s' % ('on' if self.auto_reset else 'off'))
         elif t == 'move':
             self.move(m)
         elif t == 'quit':
@@ -215,6 +230,10 @@ class Session:
             return False
         self.send_ui()
         return True
+
+    def same_layout(self):
+        self.env.init_state_id -= getattr(self.env, '_reset_stride', 1)
+        self.new_layout()
 
     def move(self, m):
         if self.mode == 'running':
@@ -245,6 +264,9 @@ class Session:
         return '(model %.1f s, simulator + window + video %.1f s = %.0f ms per step)' % (self.t_model, self.t_rest, 1000 * self.t_rest / n)
 
     def run_step(self):
+        if self.obs['task_description'] != self.sent:
+            self.sent = self.obs['task_description']
+            log('step %d: the model gets "%s"' % (self.step, self.sent))
         t0 = time.time()
         action = self.policy.get_action(self.obs)
         dt = time.time() - t0
@@ -310,9 +332,12 @@ def main():
     p.add_argument('--start', type=int, default=0, help='initial layout (0-49)')
     p.add_argument('--vla-addr', default='tcp://127.0.0.1:5555')
     p.add_argument('--max-steps', type=int, default=300, help='step limit per command (default 300)')
-    p.add_argument('--arch', default='smolvla', help='model type: smolvla, turbovla, evo1, octo (default smolvla)')
+    p.add_argument('--arch', default='smolvla', help='model type: smolvla, turbovla, pi05, evo1, octo, gr00t_n1_6 (default smolvla)')
+    p.add_argument('--tokenizer', default=None, help='tokenizer folder or HF id (GR00T N1.6: the model folder)')
+    p.add_argument('--stats-json', default=None, help='dataset statistics file (GR00T N1.6: dataset_statistics.json in the model folder)')
     p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
     p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
+    p.add_argument('--auto-reset', action='store_true', help='reset the layout before each new command (key A switches it)')
     p.add_argument('--video', default=None, help='folder for an mp4 of the session (optional)')
     p.add_argument('--viewer-log', default=None)
     a = p.parse_args()

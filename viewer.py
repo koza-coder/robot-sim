@@ -7,8 +7,8 @@
 # bottom right (square like the images the policy gets). The mouse always moves the free view.
 # Interactive mode (after the first 'ui' message, started by interactive.py): toolbar top right like 3ds Max
 # (Select Q, Select and Move W, Select and Rotate E, Play/Pause Space, Stop S), command line (T or Enter, type, Enter),
-# known commands 1..9,0, N next scene, L next layout. Objects move only while the robot is paused or idle; the window sends
-# its requests as JSON lines on stdout ({"t": "cmd"|"toggle"|"stop"|"scene"|"layout"|"move"|"quit", ...}).
+# known commands 1..9,0, N next scene, L next layout, A auto reset before each command. Objects move only while the robot is paused or idle; the window sends
+# its requests as JSON lines on stdout ({"t": "cmd"|"toggle"|"stop"|"scene"|"layout"|"same"|"auto"|"move"|"quit", ...}).
 # The window stays open after the run ends; close it by hand.
 # Test switches: ROBOT_SIM_VIEWER_EXIT=1 closes at end of input; ROBOT_SIM_VIEWER_SNAP=DIR saves snap-N.jpg every 40th state;
 # ROBOT_SIM_VIEWER_HIDDEN=1 no window at all (off-screen EGL/OSMesa context per MUJOCO_GL, no desktop needed); ROBOT_SIM_VIEWER_SCRIPT=FILE runs scripted clicks/keys (see Script below); ROBOT_SIM_VIEWER_DEBUG=1 logs every pick.
@@ -361,9 +361,9 @@ class View:
     def ui_text(self, rect):
         u = self.ui
         mode = u.get('mode', 'idle')
-        lines = ['scene: ' + u.get('scene', self.task)]
+        lines = ['scene: ' + u.get('scene', self.task) + '   auto reset: ' + ('ON' if u.get('auto_reset') else 'off') + ' (A)']
         cmd = u.get('command', '')
-        lines.append('command: ' + (cmd or '(none: press T and type one, or pick 1-9)'))
+        lines.append('robot task: ' + (cmd or '(none: press T and type one, or pick 1-9)'))
         state = mode.upper()
         if mode != 'idle' or u.get('step'):
             state += '   step %d / %d' % (u.get('step', 0), u.get('max_steps', 0))
@@ -741,6 +741,8 @@ class View:
             send(t='scene')
         elif key == glfw.KEY_L:
             send(t='layout')
+        elif key == glfw.KEY_A:
+            send(t='auto')
         elif glfw.KEY_0 <= key <= glfw.KEY_9:
             k = (key - glfw.KEY_0 - 1) % 10
             known = self.ui.get('known', [])
@@ -750,7 +752,7 @@ class View:
 
 # ---------------------------------------------------------------- Script (tests): one command per line, '#' comments
 #   wait_ui MODE [SECS]   wait until the robot is idle/running/paused     wait_step N [SECS]   wait until step >= N
-#   sleep SECS            key NAME (T ENTER SPACE S Q W E N L R C ESCAPE 0-9)     type TEXT
+#   sleep SECS            key NAME (T ENTER SPACE S Q W E N L A R C ESCAPE 0-9)     type TEXT
 #   click_body PREFIX     click the first movable body whose name starts with PREFIX
 #   drag_handle H DX DY   drag gizmo handle H (x y z xy rx ry rz) by DX,DY framebuffer pixels (y up)
 #   drag_body DX DY       drag the selected object itself      click_tool NAME   press a toolbar button
@@ -780,7 +782,7 @@ def script_runner(view, lines, snapdir):
         view.on_button(view.win, glfw.MOUSE_BUTTON_LEFT, glfw.RELEASE, 0)
 
     keys = {'T': glfw.KEY_T, 'ENTER': glfw.KEY_ENTER, 'SPACE': glfw.KEY_SPACE, 'S': glfw.KEY_S, 'Q': glfw.KEY_Q, 'W': glfw.KEY_W,
-            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'R': glfw.KEY_R, 'V': glfw.KEY_V, 'C': glfw.KEY_C, 'ESCAPE': glfw.KEY_ESCAPE}
+            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'A': glfw.KEY_A, 'R': glfw.KEY_R, 'V': glfw.KEY_V, 'C': glfw.KEY_C, 'ESCAPE': glfw.KEY_ESCAPE}
     for raw in lines:
         line = raw.strip()
         if not line or line.startswith('#'):
