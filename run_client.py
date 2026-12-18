@@ -18,6 +18,38 @@ def _reset(self):
     _n[0] = 0
     return _rs(self)
 VlaCppClient.get_action, VlaCppClient.reset = _get_action, _reset
+# first initial state (run-episode.ps1 "start" argument): the LIBERO env takes episode_index, the client has no option for it
+_start = int(os.environ.get("ROBOT_SIM_START", "0") or 0)
+if _start:
+    import gymnasium as gym
+    _make = gym.make
+    def _make_start(env_id, *a, **kw):
+        kw.setdefault("episode_index", _start)
+        env = _make(env_id, *a, **kw)
+        print(f"initial states from {env.unwrapped.init_state_id}", flush=True)
+        return env
+    gym.make = _make_start
+# after a success, N more steps in the video (run-episode.ps1 "after" argument): arm holds still, gripper keeps its last command,
+# the scene settles; no model calls. The env would otherwise close the video on the success step.
+_after = int(os.environ.get("ROBOT_SIM_AFTER", "0") or 0)
+if _after > 0:
+    import numpy as np
+    from sim.libero.libero_env import LiberoEnv
+    _lstep, _lfin = LiberoEnv.step, LiberoEnv._finalize_episode_video
+    def _step_keep(self, action):
+        self._robot_sim_last = np.asarray(action, dtype=np.float64)
+        return _lstep(self, action)
+    def _fin_after(self):
+        last = getattr(self, "_robot_sim_last", None)
+        if self._video_writer is not None and last is not None and self._env.check_success():
+            hold = np.zeros_like(last); hold[-1] = last[-1]
+            for _ in range(_after):
+                raw_obs, _r, _d, _i = self._env.step(hold)
+                self._append_video_frame(self._format_raw_obs(raw_obs))
+            print(f"after success: {_after} more steps recorded", flush=True)
+            self._robot_sim_last = None
+        _lfin(self)
+    LiberoEnv.step, LiberoEnv._finalize_episode_video = _step_keep, _fin_after
 # live 3D window (viewer.py), only when ROBOT_SIM_VIEWER=1
 if os.environ.get("ROBOT_SIM_VIEWER") == "1":
     try:
