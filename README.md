@@ -6,9 +6,23 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.5.0 (interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.5.1 (launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
+
+After setup (below), double-click `run-gui.bat`: one window to pick the mode (Interactive or Watch episodes), scene set, task by name,
+model, layout and the other options; Start/Stop; the output appears in the window; "Videos folder" / "Logs folder" open them.
+It needs nothing new (Python's own tkinter from the setup). The `.bat` files below still work with arguments.
+
+| Model in the launcher | File in `<drive>:\llamacppdx12\models` or `models\` | Notes |
+|---|---|---|
+| SmolVLA | `smolvla-libero.gguf` | default |
+| TurboVLA | `turbovla-libero-f32.gguf` | strongest of these in our runs |
+| pi0.5 (slow) | `pi05-libero.gguf` (12.6 GB) | needs the gated tokenizer `google/paligemma-3b-pt-224` (accept the licence on Hugging Face, `huggingface_hub` login once) and downloads LIBERO statistics on first start; not yet run on Direct3D 12 |
+| GR00T N1.6 | `gr00tn1d6-libero\gr00tn1d6-libero.gguf` + the tokenizer and `dataset_statistics.json` of `vrfai/gr00tn1d6-libero-gguf` in the same folder | not yet run on Direct3D 12 |
+| Evo-1 (slow) | `evo1-libero.gguf` | |
+| Octo-small (weak) | `octo-small-libero-f32.gguf` | |
+
 
 1. Download `robot-sim-v0.5.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
@@ -49,13 +63,13 @@ For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets
 
 - left drag: rotate; right drag: move; wheel: zoom (Shift: the other drag plane);
 - the front camera and the wrist camera are drawn as small pictures at the bottom right; C switches the big view (free view, front camera, wrist camera);
-- V (and R in Watch mode): reset the camera; R in the interactive console: back to the layout shown; Esc: close. The window stays open after the run until you close it.
+- V (and R in the Watch view): reset the camera; Esc: close. The window stays open after the run until you close it.
 
 It draws the newest state, so it can skip simulator steps, and with a slow model the motion pauses while the server computes. The view uses the GPU too and may slow the model a little. If no window appears, the newest `logs\client-*.log` has a line starting with `live view` that names the viewer's own log.
 
 ## Interactive console
 
-`run-interactive.bat [suite] [task-id] [start] [max-steps]` (default `goal 0 0 300`) opens the live 3D window with a command line.
+`run-interactive.bat [suite] [task-id] [start] [max-steps] [model file] [arch] [replay] [after] [record]` (default `goal 0 0 300 smolvla-libero.gguf smolvla 10 0 0`; or use `run-gui.bat`) opens the live 3D window with a command line.
 The robot waits; you type an instruction and it runs it. The scene is not reset between commands, so you can chain them
 (for example "open the middle drawer of the cabinet", then "put the bowl on the plate").
 
@@ -66,11 +80,13 @@ The robot waits; you type an instruction and it runs it. The scene is not reset 
 | Space / toolbar play-pause | pause or resume |
 | S / toolbar stop | stop the command; the robot stays where it is |
 | N / L | next scene (next task of the suite) / next initial layout of this scene |
+| R | back to the layout shown: robot home, objects back (console `/reset`) |
+| A | auto reset on/off: the layout is reset before each new command (console `/auto`) |
 | Q / W / E, toolbar | Select, Select and Move, Select and Rotate (like 3ds Max) |
 | click an object | select it (the movable ones: bowls, plates, bottles, food items) |
 | Move tool | drag the red/green/blue arrow to move along X/Y/Z, the yellow square or the object itself to move it on the table |
 | Rotate tool | drag a ring to turn the object around that axis (dragging the object turns it around the vertical) |
-| mouse elsewhere, C, R, Esc | camera and views as in the live view; Esc closes |
+| mouse elsewhere, C, V, Esc | camera and views as in the live view (V resets the camera); Esc closes |
 
 Objects move only while the robot is paused or idle: Space, move, Space. On resume the robot drops the rest of its planned
 motion and asks the model again with the new picture. Cabinets, stoves and drawers are part of the furniture and do not move.
@@ -79,7 +95,9 @@ SmolVLA-LIBERO learned the 40 instructions of the four standard LIBERO suites. T
 suite with the same objects) work best, and LIBERO checks them: the status shows DONE when the task's goal is reached. Free text
 runs until the step limit or until you stop it; how well it works depends on how close it is to the trained instructions.
 LIBERO-Goal (default) has 10 different commands in one kitchen. Commands can also be typed into the console window
-(`/pause`, `/resume`, `/stop`, `/scene`, `/layout`, `/quit`). Logs: `logs\interactive-*.log`, `logs\viewer-*.log`.
+(`/pause`, `/resume`, `/stop`, `/reset`, `/scene`, `/layout`, `/auto`, `/quit`). Logs: `logs\interactive-*.log`, `logs\viewer-*.log`.
+
+Extra steps after success (`after`): after a DONE the arm holds still for that many steps and the scene settles. Record (`record` 1, launcher checkbox): one mp4 per command in `outputs\interactive-<time>\<NN>-<scene>\`, only the robot's steps and the extra steps, front + wrist camera (what the model sees), written when the robot stops. The launcher's Stop button kills everything, so stop the robot (S) first.
 
 ## Disk space
 
@@ -124,6 +142,7 @@ The exe uses the ggml DLLs of the llama.cpp-directx12 v0.9.0 release. Put it in 
 | `run-episode.bat` / `.ps1` | closed-loop episodes: server + client + result |
 | `run_client.py` | starts vla.cpp's LIBERO client with the shipped `vla_pb2.py` (no protoc needed on Windows); prints a progress line every 10 steps |
 | `run-episode-view.bat`, `live_view.py`, `viewer.py` | the live 3D view |
+| `run-gui.bat`, `launcher.pyw` | the launcher window (tkinter); remembers the last choices in `launcher-settings.json` |
 | `run-interactive.bat` / `.ps1`, `interactive.py` | the interactive console (uses `viewer.py`) |
 | `vla_pb2.py` | message format, generated by protoc 3.21.12 from vla.cpp `src/serving/vla.proto` |
 | `render_test.py` | setup step 8: renders one LIBERO scene to `render-test.png` |
