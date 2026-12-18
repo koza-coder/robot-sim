@@ -102,6 +102,7 @@ class Session:
         self.hold, self.after_left = None, 0   # after a DONE: hold action and steps still to run (--after)
         self.auto_reset, self.used = a.auto_reset, False   # used = a command ran since the last reset
         self.sent = None                       # the instruction the model got last (logged when it changes)
+        self.n_scene = 0                       # --video: scenes opened so far (one folder each, never overwritten)
         self.t_model = self.t_rest = 0.0
         self.make_env(a.start)
 
@@ -110,7 +111,8 @@ class Session:
         if self.env is not None:
             self.env.close()
         t0 = time.time()
-        video = os.path.join(self.a.video, '%s-task%d' % (self.suite, self.task)) if self.a.video else None
+        self.n_scene += 1
+        video = os.path.join(self.a.video, '%02d-%s-task%d' % (self.n_scene, self.suite, self.task)) if self.a.video else None
         if video:
             os.makedirs(video, exist_ok=True)
         self.env = LiberoEnv(self.suite, self.task, output_video_dir=video, episode_index=start)
@@ -121,7 +123,7 @@ class Session:
 
     def new_layout(self, first=False):
         self.env.task_description = self.scene_text      # forget the last command
-        obs, _ = self.env.reset()
+        obs, _ = self.env.reset(_record_video=False)   # --video: only frames of robot steps (and the after-success steps)
         self.inner.ignore_done = True          # chained commands: no 1000-step horizon
         self.obs = obs
         self.used, self.replan, self.sent = False, False, None
@@ -332,6 +334,16 @@ class Session:
                     return
             if self.mode == 'running':
                 self.run_step()
+            if self.mode == 'idle':
+                self.end_clip()
+
+    def end_clip(self):
+        # --video: one mp4 per command (its robot steps + the after-success steps), closed when the robot is idle again,
+        # so the Stop button of the launcher (kills the process) cannot leave a broken file
+        if self.env._video_writer is not None:
+            path = os.path.join(str(self.env._output_video_dir), 'episode_%06d.mp4' % self.env._episode_index)
+            self.env._finalize_episode_video()
+            log('video saved: %s' % path)
 
     def close(self):
         try:
@@ -358,7 +370,7 @@ def main():
     p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
     p.add_argument('--after', type=int, default=0, help='extra steps after a DONE: arm holds still, the scene settles (default 0)')
     p.add_argument('--auto-reset', action='store_true', help='reset the layout before each new command (key A switches it)')
-    p.add_argument('--video', default=None, help='folder for an mp4 of the session (optional)')
+    p.add_argument('--video', default=None, help='folder for the session videos: one mp4 per command, robot camera views (optional)')
     p.add_argument('--viewer-log', default=None)
     a = p.parse_args()
     s = Session(a)

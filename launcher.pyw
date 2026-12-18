@@ -59,13 +59,15 @@ class App:
         self.steps = tk.IntVar(value=s.get('steps', 300))
         self.after = tk.IntVar(value=s.get('after', 0))
         self.view = tk.BooleanVar(value=s.get('view', True))
+        self.record = tk.BooleanVar(value=s.get('record', False))
         rows = [('Scene set', self.suite), ('Task', self.task), ('Model', self.model),
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
                            ttk.Checkbutton(f, text='show the 3D window', variable=self.view)]
-        self.in_widgets = [ttk.Spinbox(f, from_=50, to=1000, increment=50, textvariable=self.steps, width=6)]
+        self.in_widgets = [ttk.Spinbox(f, from_=50, to=1000, increment=50, textvariable=self.steps, width=6),
+                           ttk.Checkbutton(f, text='record video (one mp4 per command, robot cameras)', variable=self.record)]
         rows += [('Extra steps after success', ttk.Spinbox(f, from_=0, to=200, textvariable=self.after, width=6)),
-                 ('Episodes', self.ep_widgets[0]), ('', self.ep_widgets[1]), ('Step limit per command', self.in_widgets[0])]
+                 ('Episodes', self.ep_widgets[0]), ('', self.ep_widgets[1]), ('Step limit per command', self.in_widgets[0]), ('', self.in_widgets[1])]
         for i, (label, w) in enumerate(rows, start=1):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky='w', pady=2)
             w.grid(row=i, column=1, sticky='w', pady=2)
@@ -128,10 +130,10 @@ class App:
         name, arch, model, replay = MODELS[self.model.current()]
         suite, task = self.suite_key(), self.task.current()
         json.dump({'mode': self.mode.get(), 'suite': suite, 'task': task, 'model': name, 'start': start, 'episodes': eps,
-                   'steps': steps, 'after': after, 'view': self.view.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+                   'steps': steps, 'after': after, 'view': self.view.get(), 'record': self.record.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.mode.get() == 'interactive':
-            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after]
+            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after, int(self.record.get())]
         else:
             ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after]
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'
