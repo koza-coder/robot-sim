@@ -199,6 +199,7 @@ class View:
         fw, fh = fb_size(self.win)
         model.vis.global_.offwidth = max(model.vis.global_.offwidth, fw)     # snapshots at the window size
         model.vis.global_.offheight = max(model.vis.global_.offheight, fh)
+        model.vis.global_.glow *= 3                                          # selected object 3x brighter (user 2026-12-18)
         self.model, self.data = model, mujoco.MjData(model)
         self.scene = mujoco.MjvScene(model, maxgeom=10000)
         self.context = mujoco.MjrContext(model, mujoco.mjtFontScale.mjFONTSCALE_150.value)

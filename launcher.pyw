@@ -62,11 +62,10 @@ class App:
         rows = [('Scene set', self.suite), ('Task', self.task), ('Model', self.model),
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
-                           ttk.Spinbox(f, from_=0, to=200, textvariable=self.after, width=6),
                            ttk.Checkbutton(f, text='show the 3D window', variable=self.view)]
         self.in_widgets = [ttk.Spinbox(f, from_=50, to=1000, increment=50, textvariable=self.steps, width=6)]
-        rows += [('Episodes', self.ep_widgets[0]), ('Extra steps after success', self.ep_widgets[1]), ('', self.ep_widgets[2]),
-                 ('Step limit per command', self.in_widgets[0])]
+        rows += [('Extra steps after success', ttk.Spinbox(f, from_=0, to=200, textvariable=self.after, width=6)),
+                 ('Episodes', self.ep_widgets[0]), ('', self.ep_widgets[1]), ('Step limit per command', self.in_widgets[0])]
         for i, (label, w) in enumerate(rows, start=1):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky='w', pady=2)
             w.grid(row=i, column=1, sticky='w', pady=2)
@@ -132,7 +131,7 @@ class App:
                    'steps': steps, 'after': after, 'view': self.view.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.mode.get() == 'interactive':
-            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay]
+            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after]
         else:
             ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after]
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'

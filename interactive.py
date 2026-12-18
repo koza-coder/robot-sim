@@ -99,6 +99,7 @@ class Session:
         self.env = None
         self.mode, self.command, self.goal, self.step, self.result, self.ms = 'idle', '', None, 0, '', 0.0
         self.replan = False
+        self.hold, self.after_left = None, 0   # after a DONE: hold action and steps still to run (--after)
         self.auto_reset, self.used = a.auto_reset, False   # used = a command ran since the last reset
         self.sent = None                       # the instruction the model got last (logged when it changes)
         self.t_model = self.t_rest = 0.0
@@ -124,6 +125,7 @@ class Session:
         self.inner.ignore_done = True          # chained commands: no 1000-step horizon
         self.obs = obs
         self.used, self.replan, self.sent = False, False, None
+        self.hold = None
         self.policy.reset()
         self.mode, self.command, self.goal, self.step, self.result = 'idle', '', None, 0, ''
         self.view.scene(self.model, self.scene_text)
@@ -192,7 +194,7 @@ class Session:
             # self.obs was made before this command and still carries the previous instruction: without this line the
             # model's first answer (all --replay actions of it) is for the previous command
             self.obs = dict(self.obs, task_description=self.command)
-            self.used, self.sent = True, None
+            self.used, self.sent, self.hold = True, None, None
             self.policy.reset()
             self.step, self.result, self.ms, self.mode, self.replan = 0, '', 0.0, 'running', False
             self.t_model = self.t_rest = 0.0
@@ -210,7 +212,7 @@ class Session:
                 log('resumed at step %d' % self.step)
         elif t == 'stop':
             if self.mode != 'idle':
-                self.mode, self.result = 'idle', 'STOPPED'
+                self.mode, self.result, self.hold = 'idle', 'STOPPED', None
                 self.policy.reset()
                 log('stopped at step %d %s' % (self.step, self.timing()))
         elif t == 'scene':
@@ -264,6 +266,17 @@ class Session:
         return '(model %.1f s, simulator + window + video %.1f s = %.0f ms per step)' % (self.t_model, self.t_rest, 1000 * self.t_rest / n)
 
     def run_step(self):
+        if self.hold is not None:              # after a DONE: arm holds still, gripper keeps its last command, scene settles
+            raw, _r, _d, _i = self.env._env.step(self.hold)
+            self.obs = self.env._format_raw_obs(raw)
+            self.env._append_video_frame(self.obs)
+            self.send_state()
+            self.after_left -= 1
+            if self.after_left <= 0:
+                self.hold, self.mode = None, 'idle'
+                log('after success: %d more steps done' % self.a.after)
+            self.send_ui()
+            return
         if self.obs['task_description'] != self.sent:
             self.sent = self.obs['task_description']
             log('step %d: the model gets "%s"' % (self.step, self.sent))
@@ -288,9 +301,15 @@ class Session:
                 log('DONE check failed (%s: %s), switched off for this command' % (type(e).__name__, e))
                 self.goal, done = None, False
             if done:
-                self.mode, self.result = 'idle', 'DONE'
+                self.result = 'DONE'
                 log('DONE after %d steps: "%s" %s' % (self.step, self.command, self.timing()))
-        if self.mode == 'running' and self.step >= self.a.max_steps:
+                if self.a.after > 0:
+                    self.hold = np.zeros_like(np.asarray(action, dtype=np.float64))
+                    self.hold[-1] = np.asarray(action, dtype=np.float64)[-1]
+                    self.after_left = self.a.after
+                else:
+                    self.mode = 'idle'
+        if self.mode == 'running' and self.hold is None and self.step >= self.a.max_steps:
             self.mode = 'idle'
             self.result = 'NOT DONE (step limit)' if self.goal is not None else 'step limit'
             log('%s after %d steps: "%s" %s' % (self.result, self.step, self.command, self.timing()))
@@ -337,6 +356,7 @@ def main():
     p.add_argument('--stats-json', default=None, help='dataset statistics file (GR00T N1.6: dataset_statistics.json in the model folder)')
     p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
     p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
+    p.add_argument('--after', type=int, default=0, help='extra steps after a DONE: arm holds still, the scene settles (default 0)')
     p.add_argument('--auto-reset', action='store_true', help='reset the layout before each new command (key A switches it)')
     p.add_argument('--video', default=None, help='folder for an mp4 of the session (optional)')
     p.add_argument('--viewer-log', default=None)
