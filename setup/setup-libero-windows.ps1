@@ -4,7 +4,7 @@
 # Re-run = steps that already ended with exit=0 are skipped. Summary: summary.txt; done marker: SETUP-DONE.txt.
 # Changes nothing outside this folder (no PATH, no registry, no settings); keeps the PC awake only while it runs.
 $ErrorActionPreference = 'Stop'
-$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
 $Sum = Join-Path $R 'summary.txt'
 Add-Type -Namespace W -Name P -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
@@ -107,7 +107,7 @@ Copy-Item -Force (Join-Path `$sp 'mujoco\mujoco.dll') (Join-Path `$sp 'robosuite
 `$t = `$t -replace '(?m)^MUJOCO_GPU_RENDERING = True', 'MUJOCO_GPU_RENDERING = False' -replace '(?m)^FILE_LOGGING_LEVEL = "DEBUG"', 'FILE_LOGGING_LEVEL = None'
 Set-Content -Encoding UTF8 -NoNewline -Path `$mf -Value `$t
 Set-Content -Encoding ASCII -Path (Join-Path `$sp 'robosuite\macros_private.py') -Value '# Windows: settings are changed in macros.py (this file only silences the startup warning)'
-Copy-Item -Force '$R\vla_pb2.py' (Join-Path `$sp 'vla_pb2.py')
+Copy-Item -Force '$H\vla_pb2.py' (Join-Path `$sp 'vla_pb2.py')
 & '$PY' -c "import robosuite, robosuite.macros as m; print('robosuite', robosuite.__version__, 'GPU_RENDERING', m.MUJOCO_GPU_RENDERING, 'FILE_LOG', m.FILE_LOGGING_LEVEL); assert m.MUJOCO_GPU_RENDERING is False and m.FILE_LOGGING_LEVEL is None"
 "@ }
 # 7 LIBERO asks for a dataset folder on first import; answer N once so later runs never wait for input
@@ -117,7 +117,7 @@ if (-not (Test-Path '$R\libero-config\config.yaml')) { Write-Output 'FAILED 07-l
 "@ }
 # 8 render test: one LIBERO scene, picture saved as render-test.png
 if ($ok) { $ok = Step '08-render-test' 10 @"
-& '$PY' '$R\render_test.py'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+& '$PY' '$H\render_test.py'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@ }
 
 [W.P]::SetThreadExecutionState([uint32]'0x80000000') | Out-Null

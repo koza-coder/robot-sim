@@ -2,9 +2,10 @@
 # usage: python run_client.py <args of eval/client/run_sim_client_direct.py>
 import os, sys, runpy
 here = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, here)
+root = os.path.dirname(here)  # install root (this file sits in classic-renderer)
+sys.path.insert(0, os.path.join(root, 'setup'))
 import vla_pb2  # noqa: F401  (vla_cpp_client._load_pb returns this module from sys.modules)
-ev = os.path.join(here, "vla-eval", "eval")
+ev = os.path.join(root, "vla-eval", "eval")
 sys.path.insert(0, ev)
 # progress: one flushed "PROGRESS step N" line every 10 env steps (run-episode.ps1 draws its bar from it)
 from client.vla_cpp_client import VlaCppClient

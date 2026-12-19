@@ -9,9 +9,10 @@
 #                              [--replay 10] [--video DIR]
 import argparse, json, os, pickle, queue, subprocess, sys, tempfile, threading, time
 here = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, here)
+root = os.path.dirname(here)  # install root (this file sits in classic-renderer)
+sys.path.insert(0, os.path.join(root, 'setup'))
 import vla_pb2  # noqa: F401  (vla_cpp_client._load_pb returns this module from sys.modules)
-ev = os.path.join(here, 'vla-eval', 'eval')
+ev = os.path.join(root, 'vla-eval', 'eval')
 sys.path.insert(0, ev)
 import numpy as np
 import mujoco

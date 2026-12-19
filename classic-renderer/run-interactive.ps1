@@ -7,7 +7,7 @@
 # suite goal = 10 commands share one kitchen (best for chaining); spatial, object, 10, 90 also work.
 param([string] $Suite = 'goal', [int] $TaskId = 0, [int] $Start = 0, [int] $MaxSteps = 300, [string] $Model = 'smolvla-libero.gguf', [string] $Arch = 'smolvla', [int] $Replay = 10, [int] $After = 0, [int] $Record = 0)
 $ErrorActionPreference = 'Stop'
-$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $S = $Suite.ToLower() -replace '^libero_', ''
@@ -35,7 +35,7 @@ try {
   Write-Host "server ready after $i s. Opening the window ..."
   $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
   $ErrorActionPreference = 'Continue'
-  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $R 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --arch $Arch --replay $Replay --after $After @video --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") @extra 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
+  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $H 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --arch $Arch --replay $Replay --after $After @video --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") @extra 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
   Write-Host "end $(Get-Date -Format 'HH:mm:ss'); logs: $clog"
 } finally {
   if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }
