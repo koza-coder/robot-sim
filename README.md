@@ -33,7 +33,7 @@ It needs nothing new (Python's own tkinter from the setup). The `.bat` files bel
    - the LIBERO config;
    - a render test.
 
-   It ends with `ALL STEPS OK` and writes `render-test.png`. A re-run skips the steps that already passed. It changes nothing outside the folder: no PATH, no registry.
+   It ends with `ALL STEPS OK` and writes `setup\render-test.png` (summary in `setup\summary.txt`). A re-run skips the steps that already passed. It changes nothing outside the folder: no PATH, no registry.
 3. Download the SmolVLA LIBERO model (1.1 GB) into `models\`:
 
    ```

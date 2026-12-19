@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
-$Sum = Join-Path $R 'summary.txt'
+$Sum = Join-Path $H 'summary.txt'
 Add-Type -Namespace W -Name P -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 [W.P]::SetThreadExecutionState([uint32]'0x80000041') | Out-Null   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
 
@@ -81,8 +81,8 @@ Write-Output 'sources OK'
 "@ }
 # 4 LIBERO requirements; robomimic without its dependencies (it pulls egl-probe, which only builds on Linux; the simulator does not use it)
 if ($ok) { $ok = Step '04-libero' 40 @"
-Get-Content '$R\LIBERO\requirements.txt' | Where-Object { `$_ -notmatch 'robomimic' } | Set-Content '$R\req-no-robomimic.txt'
-& '$UV' pip install --python '$PY' -r '$R\req-no-robomimic.txt'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+Get-Content '$R\LIBERO\requirements.txt' | Where-Object { `$_ -notmatch 'robomimic' } | Set-Content '$H\req-no-robomimic.txt'
+& '$UV' pip install --python '$PY' -r '$H\req-no-robomimic.txt'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 & '$UV' pip install --python '$PY' --no-deps robomimic==0.2.0; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 & '$UV' pip install --python '$PY' -e '$R\LIBERO' --config-settings editable_mode=compat; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@ }
@@ -122,5 +122,5 @@ if ($ok) { $ok = Step '08-render-test' 10 @"
 
 [W.P]::SetThreadExecutionState([uint32]'0x80000000') | Out-Null
 $render = (Test-Path (Join-Path $L '08-render-test.log')) -and (Select-String -Path (Join-Path $L '08-render-test.log') -Pattern 'RENDER-OK' -Quiet)
-if ($ok -and $render) { Say 'ALL STEPS OK - render-test.png written. Send summary.txt (or the logs folder) to Claude.'; Set-Content (Join-Path $R 'SETUP-DONE.txt') (Get-Date -Format s) }
+if ($ok -and $render) { Say 'ALL STEPS OK - render-test.png written. Send summary.txt (or the logs folder) to Claude.'; Set-Content (Join-Path $H 'SETUP-DONE.txt') (Get-Date -Format s) }
 else { Say 'FAILED setup - send the logs folder to Claude (the last STEP-END line names the step).' }

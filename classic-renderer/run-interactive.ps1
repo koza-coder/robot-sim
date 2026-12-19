@@ -15,7 +15,7 @@ if ($S -notin @('spatial', 'object', 'goal', '10', '90')) { Write-Host "FAILED i
 $maxTask = if ($S -eq '90') { 89 } else { 9 }
 if ($TaskId -lt 0 -or $TaskId -gt $maxTask) { Write-Host "FAILED interactive: task-id $TaskId out of range 0-$maxTask"; exit 1 }
 if ($Start -lt 0 -or $Start -gt 49) { Write-Host "FAILED interactive: start $Start out of range 0-49"; exit 1 }
-if (-not (Test-Path (Join-Path $R 'SETUP-DONE.txt'))) { Write-Host 'FAILED interactive: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
+if (-not ((Test-Path (Join-Path $R 'setup\SETUP-DONE.txt')) -or (Test-Path (Join-Path $R 'SETUP-DONE.txt')))) { Write-Host 'FAILED interactive: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
 $m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
 if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
 if (-not $m) { Write-Host "FAILED interactive: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }

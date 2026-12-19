@@ -14,7 +14,7 @@ obs = env.reset()
 for _ in range(5):
     obs, reward, done, info = env.step([0.0] * 7)
 img = obs["agentview_image"][::-1]
-out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "render-test.png")  # install root
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "render-test.png")
 Image.fromarray(img).save(out)
 env.close()
 m = float(np.asarray(img).mean())

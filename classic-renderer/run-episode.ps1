@@ -11,14 +11,14 @@ param([string] $Arch = 'smolvla', [string] $Model = 'smolvla-libero.gguf', [int]
 $ErrorActionPreference = 'Stop'
 $H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $Sum = Join-Path $R "episode-$stamp.txt"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'; $Sum = Join-Path $L "episode-$stamp.txt"
 function Say([string] $t) { $t | Tee-Object -FilePath $Sum -Append | Out-Host }
 $S = $Suite.ToLower() -replace '^libero_', ''
 if ($S -notin @('spatial', 'object', 'goal', '10', '90')) { Say "FAILED episode: suite '$Suite' unknown (spatial, object, goal, 10, 90)"; exit 1 }
 $TaskSuite = "libero_$S"; $maxTask = if ($S -eq '90') { 89 } else { 9 }
 if ($TaskId -lt 0 -or $TaskId -gt $maxTask) { Say "FAILED episode: task-id $TaskId out of range 0-$maxTask for $TaskSuite"; exit 1 }
 if ($Start -lt 0 -or $Start -gt 49) { Say "FAILED episode: start $Start out of range 0-49"; exit 1 }
-if (-not (Test-Path (Join-Path $R 'SETUP-DONE.txt'))) { Say 'FAILED episode: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
+if (-not ((Test-Path (Join-Path $R 'setup\SETUP-DONE.txt')) -or (Test-Path (Join-Path $R 'SETUP-DONE.txt')))) { Say 'FAILED episode: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
 $m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
 if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
 if (-not $m) { Say "FAILED episode: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
