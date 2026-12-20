@@ -7,8 +7,8 @@ from tkinter import font, ttk
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)  # install root (this file sits in classic-renderer)
 SETTINGS = os.path.join(HERE, 'launcher-settings.json')
-SUITES = [('goal', 'Goal - 10 commands in one kitchen'), ('object', 'Object - pick a grocery item into the basket'),
-          ('spatial', 'Spatial - which black bowl goes on the plate'), ('10', 'Long - 10 two-step tasks'), ('90', '90 - many scenes')]
+SUITES = [('goal', 'Goal - 10 commands in one kitchen (LIBERO-Goal)'), ('object', 'Object - pick a grocery item into the basket (LIBERO-Object)'),
+          ('spatial', 'Spatial - which black bowl goes on the plate (LIBERO-Spatial)'), ('10', 'Long - 10 two-step tasks (LIBERO-10, LIBERO-Long)'), ('90', '90 - many scenes (LIBERO-90)')]
 MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbovla', 'turbovla-libero-f32.gguf', 12),
           ('pi0.5 (slow)', 'pi05', 'pi05-libero.gguf', 10),
           ('GR00T N1.6', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero.gguf', 16),
@@ -52,7 +52,7 @@ class App:
         m.grid(row=0, column=0, columnspan=3, sticky='w')
         ttk.Radiobutton(m, text='Interactive (type commands to the robot)', variable=self.mode, value='interactive', command=self.sync).pack(side='left')
         ttk.Radiobutton(m, text='Watch episodes (success rate, video)', variable=self.mode, value='episodes', command=self.sync).pack(side='left', padx=12)
-        self.suite = ttk.Combobox(f, state='readonly', values=[t for _, t in SUITES], width=60)
+        self.suite = ttk.Combobox(f, state='readonly', values=[t for _, t in SUITES], width=64)
         self.task = ttk.Combobox(f, state='readonly', width=60)
         self.model = ttk.Combobox(f, state='readonly', values=[m[0] for m in MODELS], width=20)
         self.start = tk.IntVar(value=s.get('start', 0))
