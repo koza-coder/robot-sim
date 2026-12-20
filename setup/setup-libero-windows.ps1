@@ -4,9 +4,9 @@
 # Re-run = steps that already ended with exit=0 are skipped. Summary: summary.txt; done marker: SETUP-DONE.txt.
 # Changes nothing outside this folder (no PATH, no registry, no settings); keeps the PC awake only while it runs.
 $ErrorActionPreference = 'Stop'
-$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
-$Sum = Join-Path $R 'summary.txt'
+$Sum = Join-Path $H 'summary.txt'
 Add-Type -Namespace W -Name P -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 [W.P]::SetThreadExecutionState([uint32]'0x80000041') | Out-Null   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED
 
@@ -81,8 +81,8 @@ Write-Output 'sources OK'
 "@ }
 # 4 LIBERO requirements; robomimic without its dependencies (it pulls egl-probe, which only builds on Linux; the simulator does not use it)
 if ($ok) { $ok = Step '04-libero' 40 @"
-Get-Content '$R\LIBERO\requirements.txt' | Where-Object { `$_ -notmatch 'robomimic' } | Set-Content '$R\req-no-robomimic.txt'
-& '$UV' pip install --python '$PY' -r '$R\req-no-robomimic.txt'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+Get-Content '$R\LIBERO\requirements.txt' | Where-Object { `$_ -notmatch 'robomimic' } | Set-Content '$H\req-no-robomimic.txt'
+& '$UV' pip install --python '$PY' -r '$H\req-no-robomimic.txt'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 & '$UV' pip install --python '$PY' --no-deps robomimic==0.2.0; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 & '$UV' pip install --python '$PY' -e '$R\LIBERO' --config-settings editable_mode=compat; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@ }
@@ -107,7 +107,7 @@ Copy-Item -Force (Join-Path `$sp 'mujoco\mujoco.dll') (Join-Path `$sp 'robosuite
 `$t = `$t -replace '(?m)^MUJOCO_GPU_RENDERING = True', 'MUJOCO_GPU_RENDERING = False' -replace '(?m)^FILE_LOGGING_LEVEL = "DEBUG"', 'FILE_LOGGING_LEVEL = None'
 Set-Content -Encoding UTF8 -NoNewline -Path `$mf -Value `$t
 Set-Content -Encoding ASCII -Path (Join-Path `$sp 'robosuite\macros_private.py') -Value '# Windows: settings are changed in macros.py (this file only silences the startup warning)'
-Copy-Item -Force '$R\vla_pb2.py' (Join-Path `$sp 'vla_pb2.py')
+Copy-Item -Force '$H\vla_pb2.py' (Join-Path `$sp 'vla_pb2.py')
 & '$PY' -c "import robosuite, robosuite.macros as m; print('robosuite', robosuite.__version__, 'GPU_RENDERING', m.MUJOCO_GPU_RENDERING, 'FILE_LOG', m.FILE_LOGGING_LEVEL); assert m.MUJOCO_GPU_RENDERING is False and m.FILE_LOGGING_LEVEL is None"
 "@ }
 # 7 LIBERO asks for a dataset folder on first import; answer N once so later runs never wait for input
@@ -117,10 +117,10 @@ if (-not (Test-Path '$R\libero-config\config.yaml')) { Write-Output 'FAILED 07-l
 "@ }
 # 8 render test: one LIBERO scene, picture saved as render-test.png
 if ($ok) { $ok = Step '08-render-test' 10 @"
-& '$PY' '$R\render_test.py'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
+& '$PY' '$H\render_test.py'; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 "@ }
 
 [W.P]::SetThreadExecutionState([uint32]'0x80000000') | Out-Null
 $render = (Test-Path (Join-Path $L '08-render-test.log')) -and (Select-String -Path (Join-Path $L '08-render-test.log') -Pattern 'RENDER-OK' -Quiet)
-if ($ok -and $render) { Say 'ALL STEPS OK - render-test.png written. Send summary.txt (or the logs folder) to Claude.'; Set-Content (Join-Path $R 'SETUP-DONE.txt') (Get-Date -Format s) }
+if ($ok -and $render) { Say 'ALL STEPS OK - render-test.png written. Send summary.txt (or the logs folder) to Claude.'; Set-Content (Join-Path $H 'SETUP-DONE.txt') (Get-Date -Format s) }
 else { Say 'FAILED setup - send the logs folder to Claude (the last STEP-END line names the step).' }

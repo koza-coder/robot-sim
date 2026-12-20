@@ -5,14 +5,15 @@ import tkinter as tk
 from tkinter import font, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)  # install root (this file sits in classic-renderer)
 SETTINGS = os.path.join(HERE, 'launcher-settings.json')
 SUITES = [('goal', 'Goal - 10 commands in one kitchen'), ('object', 'Object - pick a grocery item into the basket'),
           ('spatial', 'Spatial - which black bowl goes on the plate'), ('10', 'Long - 10 two-step tasks'), ('90', '90 - many scenes')]
 MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbovla', 'turbovla-libero-f32.gguf', 12),
-          ('pi0.5 (slow, 12.6 GB)', 'pi05', 'pi05-libero.gguf', 10),
+          ('pi0.5 (slow)', 'pi05', 'pi05-libero.gguf', 10),
           ('GR00T N1.6', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero.gguf', 16),
           ('Evo-1 (slow)', 'evo1', 'evo1-libero.gguf', 14), ('Octo-small (weak)', 'octo', 'octo-small-libero-f32.gguf', 4)]
-TASK_MAP = os.path.join(HERE, 'LIBERO', 'libero', 'libero', 'benchmark', 'libero_suite_task_map.py')
+TASK_MAP = os.path.join(ROOT, 'LIBERO', 'libero', 'libero', 'benchmark', 'libero_suite_task_map.py')
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 
@@ -140,7 +141,7 @@ class App:
         cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, ps)] + [str(a) for a in args]
         self.say('\n> %s %s\n' % (ps, ' '.join(str(a) for a in args)))
         try:
-            self.proc = subprocess.Popen(cmd, cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          creationflags=NO_WINDOW)
         except OSError as e:
             self.say('FAILED: %s\n' % e)
@@ -176,7 +177,7 @@ class App:
             self.say('[stopped]\n')
 
     def open_dir(self, name):
-        d = os.path.join(HERE, name)
+        d = os.path.join(ROOT, name)
         os.makedirs(d, exist_ok=True)
         if os.name == 'nt':
             os.startfile(d)

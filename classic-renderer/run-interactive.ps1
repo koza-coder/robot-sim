@@ -7,7 +7,7 @@
 # suite goal = 10 commands share one kitchen (best for chaining); spatial, object, 10, 90 also work.
 param([string] $Suite = 'goal', [int] $TaskId = 0, [int] $Start = 0, [int] $MaxSteps = 300, [string] $Model = 'smolvla-libero.gguf', [string] $Arch = 'smolvla', [int] $Replay = 10, [int] $After = 0, [int] $Record = 0)
 $ErrorActionPreference = 'Stop'
-$R = Split-Path -Parent $MyInvocation.MyCommand.Path
+$H = Split-Path -Parent $MyInvocation.MyCommand.Path; $R = Split-Path -Parent $H  # install root (scripts sit one folder down)
 $L = Join-Path $R 'logs'; New-Item -ItemType Directory -Force -Path $L | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $S = $Suite.ToLower() -replace '^libero_', ''
@@ -15,7 +15,7 @@ if ($S -notin @('spatial', 'object', 'goal', '10', '90')) { Write-Host "FAILED i
 $maxTask = if ($S -eq '90') { 89 } else { 9 }
 if ($TaskId -lt 0 -or $TaskId -gt $maxTask) { Write-Host "FAILED interactive: task-id $TaskId out of range 0-$maxTask"; exit 1 }
 if ($Start -lt 0 -or $Start -gt 49) { Write-Host "FAILED interactive: start $Start out of range 0-49"; exit 1 }
-if (-not (Test-Path (Join-Path $R 'SETUP-DONE.txt'))) { Write-Host 'FAILED interactive: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
+if (-not ((Test-Path (Join-Path $R 'setup\SETUP-DONE.txt')) -or (Test-Path (Join-Path $R 'SETUP-DONE.txt')))) { Write-Host 'FAILED interactive: run setup-libero-windows.bat first (no SETUP-DONE.txt)'; exit 1 }
 $m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
 if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
 if (-not $m) { Write-Host "FAILED interactive: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
@@ -26,6 +26,7 @@ if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNN
 $extra = @()
 $video = @(); if ($Record) { $video = @('--video', (Join-Path $R "outputs\interactive-$stamp")) }  # one mp4 per command
 if ($Arch -eq 'gr00t_n1_6') { $md = Split-Path -Parent $m; if (-not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', $md, '--stats-json', (Join-Path $md 'dataset_statistics.json')) }
+Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Write-Host "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
 $srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
 $null = $srv.Handle
 try {
@@ -35,7 +36,7 @@ try {
   Write-Host "server ready after $i s. Opening the window ..."
   $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'
   $ErrorActionPreference = 'Continue'
-  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $R 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --arch $Arch --replay $Replay --after $After @video --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") @extra 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
+  & (Join-Path $R '.venv\Scripts\python.exe') (Join-Path $H 'interactive.py') --suite $S --task $TaskId --start $Start --max-steps $MaxSteps --arch $Arch --replay $Replay --after $After @video --vla-addr tcp://127.0.0.1:5555 --viewer-log (Join-Path $L "viewer-$stamp.log") @extra 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $clog
   Write-Host "end $(Get-Date -Format 'HH:mm:ss'); logs: $clog"
 } finally {
   if (-not $srv.HasExited) { & taskkill.exe /T /F /PID $srv.Id | Out-Null }
