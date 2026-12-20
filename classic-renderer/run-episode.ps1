@@ -24,7 +24,7 @@ if (-not ((Test-Path (Join-Path $R 'setup\SETUP-DONE.txt')) -or (Test-Path (Join
 $m = $null; $p = Join-Path $R "models\$Model"; if (Test-Path $p) { $m = $p }
 if (-not $m) { foreach ($d in [char[]]'CDEFGHIJKLMNOPQRSTUVWXYZ') { $p = "${d}:\llamacppdx12\models\$Model"; if (Test-Path $p) { $m = $p; break } } }
 if (-not $m) { Say "FAILED episode: $Model not found in $R\models (or <drive>:\llamacppdx12\models). SmolVLA: curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf"; exit 1 }
-Say "model $m, arch $Arch, task $TaskSuite $TaskId, replay $Replay, step limit $lim, episodes $Episodes (initial states $Start-$($Start + $Episodes - 1)), start $(Get-Date -Format 'HH:mm:ss')"
+Say "model $m, arch $Arch, task $TaskSuite $TaskId, replay $Replay, step limit $lim, model on $(if ($env:VLA_DEVICE -eq 'cpu') { 'CPU' } else { 'GPU' }), episodes $Episodes (initial states $Start-$($Start + $Episodes - 1)), start $(Get-Date -Format 'HH:mm:ss')"
 # Octo: its checkpoint holds statistics for several datasets; the server needs the one of the LIBERO task suite (vla.cpp run_libero.sh does the same)
 if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNNORM_DATASET = $TaskSuite }
 # GR00T N1.6: tokenizer files and dataset_statistics.json sit next to the model file (whole HF repo vrfai/gr00tn1d6-libero-gguf in one folder)
@@ -42,7 +42,7 @@ $clog = Join-Path $L "client-$stamp.log"; $out = Join-Path $R "outputs\$stamp"
 $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'; $env:ROBOT_SIM_START = "$Start"; $env:ROBOT_SIM_AFTER = "$After"; $env:ROBOT_SIM_MAX_STEPS = "$MaxSteps"
 $cli = Start-Process -FilePath (Join-Path $R '.venv\Scripts\python.exe') -ArgumentList (@("`"$(Join-Path $H 'run_client.py')`"", '--arch', $Arch, '--task', $TaskSuite, '--task-id', "$TaskId", '--n-episodes', "$Episodes", '--n-action-steps', "$Replay", '--output-dir', "`"$out`"", '--vla-addr', 'tcp://127.0.0.1:5555') + $extra) -WorkingDirectory $R -RedirectStandardOutput $clog -RedirectStandardError "$clog.err" -PassThru -WindowStyle Hidden
 $null = $cli.Handle
-$t0 = Get-Date; $last = -1; $timeout = $false; $limitMin = [math]::Max(20, [int]($Episodes * $lim / 100))  # about 0.6 s per step at most
+$t0 = Get-Date; $last = -1; $timeout = $false; $limitMin = [math]::Max(20, [int]($Episodes * $lim / 100))  # about 0.6 s per step at most; if ($env:VLA_DEVICE -eq 'cpu') { $limitMin *= 5 }  # model on the CPU (reference run)
 while (-not $cli.WaitForExit(5000)) {
   $sec = [int]((Get-Date) - $t0).TotalSeconds
   if ($sec -ge $limitMin * 60) { & taskkill.exe /T /F /PID $cli.Id | Out-Null; $timeout = $true; break }
