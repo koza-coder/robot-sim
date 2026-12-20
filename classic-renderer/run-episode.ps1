@@ -37,7 +37,7 @@ if (-not $ready) { Say 'FAILED episode: server not ready after 300 s (see logs)'
 Say "server ready after $i s: $((Select-String -Path $slog -Pattern 'vla-server: loaded' | Select-Object -First 1).Line)"
 $clog = Join-Path $L "client-$stamp.log"; $out = Join-Path $R "outputs\$stamp"
 $env:LIBERO_CONFIG_PATH = Join-Path $R 'libero-config'; $env:MUJOCO_GL = 'wgl'; $env:PYTHONUTF8 = '1'; $env:PYTHONUNBUFFERED = '1'; $env:ROBOT_SIM_START = "$Start"; $env:ROBOT_SIM_AFTER = "$After"
-$cli = Start-Process -FilePath (Join-Path $R '.venv\Scripts\python.exe') -ArgumentList @("`"$(Join-Path $H 'run_client.py')`"", '--arch', $Arch, '--task', $TaskSuite, '--task-id', "$TaskId", '--n-episodes', "$Episodes", '--n-action-steps', "$Replay", '--output-dir', "`"$out`"", '--vla-addr', 'tcp://127.0.0.1:5555') + $extra -WorkingDirectory $R -RedirectStandardOutput $clog -RedirectStandardError "$clog.err" -PassThru -WindowStyle Hidden
+$cli = Start-Process -FilePath (Join-Path $R '.venv\Scripts\python.exe') -ArgumentList (@("`"$(Join-Path $H 'run_client.py')`"", '--arch', $Arch, '--task', $TaskSuite, '--task-id', "$TaskId", '--n-episodes', "$Episodes", '--n-action-steps', "$Replay", '--output-dir', "`"$out`"", '--vla-addr', 'tcp://127.0.0.1:5555') + $extra) -WorkingDirectory $R -RedirectStandardOutput $clog -RedirectStandardError "$clog.err" -PassThru -WindowStyle Hidden
 $null = $cli.Handle
 $t0 = Get-Date; $last = -1; $timeout = $false; $limitMin = [math]::Max(20, 3 * $Episodes)
 while (-not $cli.WaitForExit(5000)) {
