@@ -29,7 +29,7 @@ Say "model $m, arch $Arch, task $TaskSuite $TaskId, replay $Replay, step limit $
 if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNNORM_DATASET = $TaskSuite }
 # GR00T N1.6: tokenizer files and dataset_statistics.json sit next to the model file (whole HF repo vrfai/gr00tn1d6-libero-gguf in one folder)
 $extra = @()
-if ($Arch -eq 'gr00t_n1_6') { $md = Split-Path -Parent $m; if (-not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', "`"$md`"", '--stats-json', "`"$(Join-Path $md 'dataset_statistics.json')`"") }
+if ($Arch -in 'gr00t_n1_6', 'gr00t_n1_7') { $md = Split-Path -Parent $m; if ($Arch -eq 'gr00t_n1_6' -and -not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', "`"$md`"", '--stats-json', "`"$(Join-Path $md 'dataset_statistics.json')`"") }
 $slog = Join-Path $L "server-$stamp.log"
 Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Say "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
 # ROBOT_SIM_PHYS=1 (launcher: 'physical cores only'): the server gets one thread per physical core and only those cores (Windows numbers

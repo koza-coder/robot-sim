@@ -12,10 +12,13 @@ SUITES = [('goal', 'Goal - 10 commands in one kitchen (LIBERO-Goal)'), ('object'
 MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbovla', 'turbovla-libero-f32.gguf', 12),
           ('pi0.5 (slow)', 'pi05', 'pi05-libero.gguf', 10),
           ('GR00T N1.6', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero.gguf', 16),
+          ('GR00T N1.7 (NVIDIA; Long only)', 'gr00t_n1_7', r'gr00tn1d7-libero-10\gr00tn1d7-libero-10.gguf', 16),
           ('Evo-1 (slow)', 'evo1', 'evo1-libero.gguf', 14), ('Octo-small (weak)', 'octo', 'octo-small-libero-f32.gguf', 4)]
 HF = 'https://huggingface.co/vrfai/%s/resolve/%s/%s'
 # Models tab: name, subfolder of the models folder ('' = the folder itself), vrfai repo, pinned revision,
-# files (path in the repo, size in bytes, sha256 from Hugging Face; '' = small file, size check only)
+# files (path in the repo or a full URL, size in bytes, sha256 from Hugging Face; '' = small file, size check only)
+# GR00T N1.7 text tokenizer: nvidia/Cosmos-Reason2-2B is gated (login); Simoji's copy has the same files (same git blob ids).
+TOK17 = 'https://huggingface.co/Simoji/Cosmos-Reason2-2B/resolve/e11b59e1dea3767d747b693e70d2db8931ef398c/'
 DOWNLOADS = [
     ('SmolVLA', '', 'smolvla-libero-gguf', '349851cd4e872d199c75e1802f037c8026767190',
      [('smolvla-libero.gguf', 1126360736, '6fb2d475c98b4c2cef3e27c4eff4e67b483740cbf983fff320a3b8a5e5f74fe8')]),
@@ -27,9 +30,11 @@ DOWNLOADS = [
      [('gr00tn1d6-libero.gguf', 9161741408, 'f93052789fb4dbc99ba77222ed7ec60b628ed7802c91e1d2a5a4a2634cb71f3e'),
       ('added_tokens.json', 941, ''), ('chat_template.json', 1023, ''), ('dataset_statistics.json', 5262, ''), ('merges.txt', 1671852, ''),
       ('special_tokens_map.json', 781, ''), ('tokenizer_config.json', 12035, ''), ('vocab.json', 3383407, '')]),
-    ('GR00T N1.7 LIBERO-10 (NVIDIA; not in the Run tab yet)', 'gr00tn1d7-libero-10', 'gr00tn1d7-libero-gguf', '5fd0b510b98b67a9328c4134d7ba0bbd256cbcfb',
+    ('GR00T N1.7 LIBERO-10 (NVIDIA; Long scene set only)', 'gr00tn1d7-libero-10', 'gr00tn1d7-libero-gguf', '5fd0b510b98b67a9328c4134d7ba0bbd256cbcfb',
      [('libero_10/gr00tn1d7-libero-10.gguf', 6292421760, 'cfcee4f65a22f952999946d0262cd1020facd458f2b1ffce06ff6c1c39058a84'),
-      ('libero_10/dataset_statistics.json', 5319, '')]),
+      ('libero_10/dataset_statistics.json', 5319, '')] +
+     [(TOK17 + n, size, '') for n, size in (('tokenizer.json', 7032403), ('tokenizer_config.json', 10868), ('chat_template.json', 5502),
+                                            ('vocab.json', 2776833), ('merges.txt', 1671839), ('config.json', 1505), ('preprocessor_config.json', 390))]),
     ('Evo-1', '', 'evo1-libero-gguf', 'c76eb353aa02c82eb6fc298180aae43b064a5918',
      [('evo1-libero.gguf', 1552316480, 'ef61ec7c4041826b16ffceac222934877ebeaae1002fd5b72c3afa8b301dafd3')]),
     ('Octo-small', '', 'octo-small-libero-gguf', 'a8739ff83b1f399d324cd6fe36b4327e58bbbfd4',
@@ -198,7 +203,7 @@ class App:
                 if not (os.path.isfile(out) and os.path.getsize(out) == size):
                     os.makedirs(d, exist_ok=True)
                     for _ in range(3):  # a dropped connection resumes from the .part file
-                        bad = self.get(HF % (repo, rev, path), out, size, lambda n, b=base: self.dl_q.put(
+                        bad = self.get(path if path.startswith('https://') else HF % (repo, rev, path), out, size, lambda n, b=base: self.dl_q.put(
                             ('bar', (b + n) / total, '%s: %.2f of %.2f GB' % (name, (b + n) / 1e9, total / 1e9))))
                         if not bad or self.dl_stop:
                             break
@@ -295,6 +300,9 @@ class App:
             return
         name, arch, model, _ = MODELS[self.model.current()]
         suite, task = self.suite_key(), self.task.current()
+        if arch == 'gr00t_n1_7' and suite != '10':
+            self.say('FAILED: the GR00T N1.7 model here is NVIDIA\'s Long (LIBERO-10) model; choose the Long scene set\n')
+            return
         json.dump({'mode': self.mode.get(), 'suite': suite, 'task': task, 'model': name, 'start': start, 'episodes': eps,
                    'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
