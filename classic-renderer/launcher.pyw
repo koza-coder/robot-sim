@@ -64,6 +64,7 @@ class App:
         self.view = tk.BooleanVar(value=s.get('view', True))
         self.record = tk.BooleanVar(value=s.get('record', False))
         self.cpu = tk.BooleanVar(value=False)  # not remembered: a CPU run is a one-off reference check
+        self.phys = tk.BooleanVar(value=s.get('phys', False))
         rows = [('Scene set', self.suite), ('Task', self.task), ('Model', self.model),
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6)),
                 ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6))]
@@ -74,6 +75,7 @@ class App:
                            ttk.Checkbutton(f, text='record video (one mp4 per command, robot cameras)', variable=self.record)]
         rows += [('Extra steps after success', ttk.Spinbox(f, from_=0, to=200, textvariable=self.after, width=6)),
                  ('', ttk.Checkbutton(f, text='run the model on the CPU (reference for the GPU result, much slower)', variable=self.cpu)),
+                 ('', ttk.Checkbutton(f, text='server on physical CPU cores only (no SMT; one thread per core)', variable=self.phys)),
                  ('Episodes', self.ep_widgets[0]), ('Step limit per episode', self.ep_widgets[1]), ('', self.ep_widgets[2]), ('Step limit per command', self.in_widgets[0]), ('', self.in_widgets[1])]
         for i, (label, w) in enumerate(rows, start=1):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky='w', pady=2)
@@ -143,10 +145,12 @@ class App:
         name, arch, model, _ = MODELS[self.model.current()]
         suite, task = self.suite_key(), self.task.current()
         json.dump({'mode': self.mode.get(), 'suite': suite, 'task': task, 'model': name, 'start': start, 'episodes': eps,
-                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.cpu.get():
             env['VLA_DEVICE'] = 'cpu'  # vla-server: skip the D3D12 GPU, ggml CPU backend only
+        if self.phys.get():
+            env['ROBOT_SIM_PHYS'] = '1'  # run-*.ps1: VLA_N_THREADS = cores, affinity = one logical processor per core
         if self.mode.get() == 'interactive':
             ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after, int(self.record.get())]
         else:

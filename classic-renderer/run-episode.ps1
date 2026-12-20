@@ -32,7 +32,11 @@ $extra = @()
 if ($Arch -eq 'gr00t_n1_6') { $md = Split-Path -Parent $m; if (-not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', "`"$md`"", '--stats-json', "`"$(Join-Path $md 'dataset_statistics.json')`"") }
 $slog = Join-Path $L "server-$stamp.log"
 Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Say "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
+# ROBOT_SIM_PHYS=1 (launcher: 'physical cores only'): the server gets one thread per physical core and only those cores (Windows numbers
+# the two hardware threads of a core next to each other, so every second logical processor). Its child processes inherit it; the simulator does not.
+$aff = $null; if ($env:ROBOT_SIM_PHYS -eq '1') { $cpu = Get-CimInstance Win32_Processor; $nc = [int]($cpu | Measure-Object NumberOfCores -Sum).Sum; $nl = [int]($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum; $env:VLA_N_THREADS = "$nc"; if ($nl -eq 2 * $nc -and $nl -le 64) { [long] $mask = 0; for ($i = 0; $i -lt $nc; $i++) { $mask = $mask -bor ([long] 1 -shl (2 * $i)) }; $me = [System.Diagnostics.Process]::GetCurrentProcess(); $aff = $me.ProcessorAffinity; $me.ProcessorAffinity = [IntPtr] $mask; Say ("server on physical cores only: {0} threads, affinity 0x{1:X}" -f $nc, $mask) } else { Say "server: $nc threads (no SMT pairs found: $nl logical processors)" } }
 $srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
+if ($aff) { $me.ProcessorAffinity = $aff }  # the simulator and client get every core again
 $null = $srv.Handle
 $ready = $false
 for ($i = 0; $i -lt 300; $i++) { Start-Sleep 1; if ($srv.HasExited) { break }; if ((Test-Path $slog) -and (Select-String -Path $slog -Pattern 'ready\.' -Quiet)) { $ready = $true; break } }
