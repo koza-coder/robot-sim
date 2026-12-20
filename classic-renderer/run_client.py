@@ -21,11 +21,16 @@ def _reset(self):
 VlaCppClient.get_action, VlaCppClient.reset = _get_action, _reset
 # first initial state (run-episode.ps1 "start" argument): the LIBERO env takes episode_index, the client has no option for it
 _start = int(os.environ.get("ROBOT_SIM_START", "0") or 0)
-if _start:
+# step limit per episode (run-episode.ps1 "max-steps" argument; 0 = vla.cpp's 500). NVIDIA's own GR00T LIBERO eval uses 720.
+_maxs = int(os.environ.get("ROBOT_SIM_MAX_STEPS", "0") or 0)
+if _start or _maxs:
     import gymnasium as gym
     _make = gym.make
     def _make_start(env_id, *a, **kw):
         kw.setdefault("episode_index", _start)
+        if _maxs:
+            kw["episode_length"] = _maxs
+            print(f"step limit {_maxs}", flush=True)
         env = _make(env_id, *a, **kw)
         print(f"initial states from {env.unwrapped.init_state_id}", flush=True)
         return env

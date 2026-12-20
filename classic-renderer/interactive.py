@@ -94,7 +94,7 @@ class Session:
                               real_action_dim=7, image_keys=['observation.images.image', 'observation.images.image2'],
                               max_length=None, recv_timeout_ms=a.timeout * 1000, n_action_steps=a.replay, stats_json=a.stats_json,
                               bitvla_unnorm_key=None)
-        adapter = {'evo1': Evo1PipelineAdapter, 'octo': OctoPipelineAdapter, 'gr00t_n1_6': Gr00tPipelineAdapter}.get(a.arch, LeRobotPipelineAdapter)  # as vla.cpp's LIBERO client
+        adapter = {'evo1': Evo1PipelineAdapter, 'octo': OctoPipelineAdapter, 'gr00t_n1_6': Gr00tPipelineAdapter, 'gr00t_n1_7': Gr00tPipelineAdapter}.get(a.arch, LeRobotPipelineAdapter)  # as vla.cpp's LIBERO client
         self.policy = adapter(client=client)
         self.view = Viewer(self.inbox, a.viewer_log)
         self.env = None
@@ -364,7 +364,7 @@ def main():
     p.add_argument('--start', type=int, default=0, help='initial layout (0-49)')
     p.add_argument('--vla-addr', default='tcp://127.0.0.1:5555')
     p.add_argument('--max-steps', type=int, default=300, help='step limit per command (default 300)')
-    p.add_argument('--arch', default='smolvla', help='model type: smolvla, turbovla, pi05, evo1, octo, gr00t_n1_6 (default smolvla)')
+    p.add_argument('--arch', default='smolvla', help='model type: smolvla, turbovla, pi05, evo1, octo, gr00t_n1_6, gr00t_n1_7 (default smolvla)')
     p.add_argument('--tokenizer', default=None, help='tokenizer folder or HF id (GR00T N1.6: the model folder)')
     p.add_argument('--stats-json', default=None, help='dataset statistics file (GR00T N1.6: dataset_statistics.json in the model folder)')
     p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
