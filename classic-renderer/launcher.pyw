@@ -58,17 +58,21 @@ class App:
         self.start = tk.IntVar(value=s.get('start', 0))
         self.episodes = tk.IntVar(value=s.get('episodes', 1))
         self.steps = tk.IntVar(value=s.get('steps', 300))
+        self.ep_steps = tk.IntVar(value=s.get('ep_steps', 500))  # 500 = vla.cpp's LIBERO limit; NVIDIA's GR00T eval uses 720
+        self.replay = tk.IntVar(value=0)  # set from the model (its default) in model_changed
         self.after = tk.IntVar(value=s.get('after', 0))
         self.view = tk.BooleanVar(value=s.get('view', True))
         self.record = tk.BooleanVar(value=s.get('record', False))
         rows = [('Scene set', self.suite), ('Task', self.task), ('Model', self.model),
-                ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6))]
+                ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6)),
+                ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
+                           ttk.Spinbox(f, from_=100, to=1500, increment=20, textvariable=self.ep_steps, width=6),
                            ttk.Checkbutton(f, text='show the 3D window', variable=self.view)]
         self.in_widgets = [ttk.Spinbox(f, from_=50, to=1000, increment=50, textvariable=self.steps, width=6),
                            ttk.Checkbutton(f, text='record video (one mp4 per command, robot cameras)', variable=self.record)]
         rows += [('Extra steps after success', ttk.Spinbox(f, from_=0, to=200, textvariable=self.after, width=6)),
-                 ('Episodes', self.ep_widgets[0]), ('', self.ep_widgets[1]), ('Step limit per command', self.in_widgets[0]), ('', self.in_widgets[1])]
+                 ('Episodes', self.ep_widgets[0]), ('Step limit per episode', self.ep_widgets[1]), ('', self.ep_widgets[2]), ('Step limit per command', self.in_widgets[0]), ('', self.in_widgets[1])]
         for i, (label, w) in enumerate(rows, start=1):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky='w', pady=2)
             w.grid(row=i, column=1, sticky='w', pady=2)
@@ -86,6 +90,8 @@ class App:
         self.suite.current([k for k, _ in SUITES].index(s.get('suite', 'goal')) if s.get('suite') in [k for k, _ in SUITES] else 0)
         self.model.current([m[0] for m in MODELS].index(s['model']) if s.get('model') in [m[0] for m in MODELS] else 0)
         self.suite.bind('<<ComboboxSelected>>', lambda e: self.fill_tasks(0))
+        self.model.bind('<<ComboboxSelected>>', lambda e: self.replay.set(MODELS[self.model.current()][3]))
+        self.replay.set(s['replay'] if s.get('model') == MODELS[self.model.current()][0] and s.get('replay') else MODELS[self.model.current()][3])
         self.fill_tasks(s.get('task', 0))
         self.sync()
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -122,21 +128,25 @@ class App:
     def run(self):
         try:
             start, eps, steps, after = self.start.get(), self.episodes.get(), self.steps.get(), self.after.get()
+            replay, ep_steps = self.replay.get(), self.ep_steps.get()
         except tk.TclError:
             self.say('FAILED: a number field is not a number\n')
             return
         if not 0 <= start <= 49:
             self.say('FAILED: layout must be 0-49\n')
             return
-        name, arch, model, replay = MODELS[self.model.current()]
+        if not 1 <= replay <= 50:
+            self.say('FAILED: replay must be 1-50\n')
+            return
+        name, arch, model, _ = MODELS[self.model.current()]
         suite, task = self.suite_key(), self.task.current()
         json.dump({'mode': self.mode.get(), 'suite': suite, 'task': task, 'model': name, 'start': start, 'episodes': eps,
-                   'steps': steps, 'after': after, 'view': self.view.get(), 'record': self.record.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.mode.get() == 'interactive':
             ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after, int(self.record.get())]
         else:
-            ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after]
+            ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after, ep_steps]
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'
         cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, ps)] + [str(a) for a in args]
         self.say('\n> %s %s\n' % (ps, ' '.join(str(a) for a in args)))
