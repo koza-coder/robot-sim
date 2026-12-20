@@ -26,6 +26,7 @@ if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNN
 $extra = @()
 $video = @(); if ($Record) { $video = @('--video', (Join-Path $R "outputs\interactive-$stamp")) }  # one mp4 per command
 if ($Arch -eq 'gr00t_n1_6') { $md = Split-Path -Parent $m; if (-not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', $md, '--stats-json', (Join-Path $md 'dataset_statistics.json')) }
+Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Write-Host "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
 $srv = Start-Process -FilePath (Join-Path $R 'server\vla-server.exe') -ArgumentList @('--bind', 'tcp://127.0.0.1:5555', "`"$m`"") -WorkingDirectory (Join-Path $R 'server') -RedirectStandardOutput $slog -RedirectStandardError "$slog.err" -PassThru -WindowStyle Hidden
 $null = $srv.Handle
 try {
