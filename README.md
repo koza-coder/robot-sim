@@ -6,12 +6,13 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.6.0 (scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.6.1 (launcher: Models tab downloads the models from pinned Hugging Face versions, resumes stopped downloads and checks sha256; new model GR00T N1.7, NVIDIA's own LIBERO-10 model, 5/5 on LIBERO-10 task 0 on the MTT S80, about 0.94 s per answer; Replay and Step limit fields; "run the model on the CPU" (reference for the GPU result) and "server on physical CPU cores only" checkboxes; scene sets also show their LIBERO names; GR00T stops with a clear message when its tokenizer files are missing. Updating from v0.6.0: unpack over it, no new setup. v0.6.0: scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; server on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c, unchanged since v0.4.0). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
 
 After setup (below), double-click `run-gui.bat`: one window to pick the mode (Interactive or Watch episodes), scene set, task by name,
 model, layout and the other options; Start/Stop; the output appears in the window; "Videos folder" / "Logs folder" open them.
+The **Models** tab downloads the models below: select rows, Download selected. A stopped download continues where it stopped; the big files are checked by sha256.
 It needs nothing new (Python's own tkinter from the setup). The `.bat` files below still work with arguments.
 
 | Model in the launcher | File in `<drive>:\llamacppdx12\models` or `models\` | Notes |
@@ -19,12 +20,13 @@ It needs nothing new (Python's own tkinter from the setup). The `.bat` files bel
 | SmolVLA | `smolvla-libero.gguf` | default |
 | TurboVLA | `turbovla-libero-f32.gguf` | strongest of these in our runs |
 | pi0.5 (slow) | `pi05-libero.gguf` (12.6 GB) | needs the gated tokenizer `google/paligemma-3b-pt-224` (accept the licence on Hugging Face, `huggingface_hub` login once) and downloads LIBERO statistics on first start; not yet run on Direct3D 12 |
-| GR00T N1.6 | `gr00tn1d6-libero\gr00tn1d6-libero.gguf` + the tokenizer and `dataset_statistics.json` of `vrfai/gr00tn1d6-libero-gguf` in the same folder | not yet run on Direct3D 12 |
+| GR00T N1.6 | `gr00tn1d6-libero\gr00tn1d6-libero.gguf` + the tokenizer and `dataset_statistics.json` of `vrfai/gr00tn1d6-libero-gguf` in the same folder | community fine-tune (`0xAnkitSingh/GR00T-N1.6-LIBERO`; NVIDIA released no N1.6 LIBERO model); 5/5 on LIBERO-Object task 0, 0/5 on LIBERO-10 task 0 (GPU and CPU) |
+| GR00T N1.7 (NVIDIA; Long only) | `gr00tn1d7-libero-10\gr00tn1d7-libero-10.gguf` + `dataset_statistics.json` (`vrfai/gr00tn1d7-libero-gguf`, `libero_10`) + the Cosmos-Reason2-2B tokenizer files, all in one folder (the Models tab fetches them) | NVIDIA's `nvidia/GR00T-N1.7-LIBERO` LIBERO-10 model, only for the Long scene set; 5/5 on LIBERO-10 task 0 |
 | Evo-1 (slow) | `evo1-libero.gguf` | |
 | Octo-small (weak) | `octo-small-libero-f32.gguf` | |
 
 
-1. Download `robot-sim-v0.5.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.6.1-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
@@ -34,7 +36,7 @@ It needs nothing new (Python's own tkinter from the setup). The `.bat` files bel
    - a render test.
 
    It ends with `ALL STEPS OK` and writes `setup\render-test.png` (summary in `setup\summary.txt`). A re-run skips the steps that already passed. It changes nothing outside the folder: no PATH, no registry.
-3. Download the SmolVLA LIBERO model (1.1 GB) into `models\`:
+3. Download the SmolVLA LIBERO model (1.1 GB) into `models\` (or in `run-gui.bat`, tab Models):
 
    ```
    curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf
@@ -112,6 +114,9 @@ After setup has finished, the `uv-cache` folder (downloaded packages) can be del
 | 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | SmolVLA | LIBERO-Object task 0, 10 episodes | 10 | 138-160 (one failure at 500) | 100.9 | **9/10** |
 | 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | TurboVLA (F32) | LIBERO-Object task 0, 10 episodes | 12 | 128-144 | 15.0-15.8 | **10/10** |
 | 2026-12-03 | Moore Threads MTT S80 (D3D12), v0.2.0 server | Octo-Small (F32) | LIBERO-Object task 0, 10 episodes | 4 | 210-335 (six failures at 500) | 15.9-16.3 | 4/10 |
+| 2026-12-20 | Moore Threads MTT S80 (D3D12), v0.4.0 server | GR00T N1.6 (community) | LIBERO-10 task 0, layouts 0-4 | 8 | 720 (limit) | 331 | 0/5 |
+| 2026-12-20 | AMD Ryzen 7 5700G CPU (8 threads), v0.4.0 server | GR00T N1.6 (community) | LIBERO-10 task 0, layouts 0-4 | 8 | 720 (limit) | 275 | 0/5 |
+| 2026-12-20 | Moore Threads MTT S80 (D3D12), v0.4.0 server | GR00T N1.7 (NVIDIA LIBERO-10) | LIBERO-10 task 0, layouts 0-4 | 16 | 256-521 | 61-66 | **5/5** |
 
 vla.cpp's reference for SmolVLA on LIBERO-Object is 179/200 = 89.5 % at replay 10 (RTX 3090, CUDA, MuJoCo 3.9.0; see vla.cpp `docs/benchmark/libero.md`). That figure covers all 10 tasks of the suite; the 9/10 here is task 0 alone, so the two are not directly comparable.
 
