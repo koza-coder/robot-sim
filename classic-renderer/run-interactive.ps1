@@ -25,7 +25,7 @@ if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNN
 # GR00T N1.6: tokenizer files and dataset_statistics.json sit next to the model file (whole HF repo vrfai/gr00tn1d6-libero-gguf in one folder)
 $extra = @()
 $video = @(); if ($Record) { $video = @('--video', (Join-Path $R "outputs\interactive-$stamp")) }  # one mp4 per command
-if ($Arch -in 'gr00t_n1_6', 'gr00t_n1_7') { $md = Split-Path -Parent $m; if ($Arch -eq 'gr00t_n1_6' -and -not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; $extra = @('--tokenizer', $md, '--stats-json', (Join-Path $md 'dataset_statistics.json')) }
+if ($Arch -in 'gr00t_n1_6', 'gr00t_n1_7') { $md = Split-Path -Parent $m; if ($Arch -eq 'gr00t_n1_6' -and -not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; if (-not (Test-Path (Join-Path $md 'tokenizer_config.json'))) { Write-Host "FAILED interactive: tokenizer files missing in $md (only the model is there) - launcher, tab Models, select the model, Download selected (fetches only the missing files)"; exit 1 }; $extra = @('--tokenizer', $md, '--stats-json', (Join-Path $md 'dataset_statistics.json')) }
 Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Write-Host "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
 # ROBOT_SIM_PHYS=1 (launcher: 'physical cores only'): the server gets one thread per physical core and only those cores (Windows numbers
 # the two hardware threads of a core next to each other, so every second logical processor). Its child processes inherit it; the simulator does not.
