@@ -12,6 +12,7 @@ SUITES = [('goal', 'Goal - 10 commands in one kitchen (LIBERO-Goal)'), ('object'
 MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbovla', 'turbovla-libero-f32.gguf', 12),
           ('pi0.5 (slow)', 'pi05', 'pi05-libero.gguf', 10),
           ('GR00T N1.6', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero.gguf', 16),
+          ('GR00T N1.6 252 px (test)', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero-252.gguf', 16),
           ('GR00T N1.7 (NVIDIA; Long only)', 'gr00t_n1_7', r'gr00tn1d7-libero-10\gr00tn1d7-libero-10.gguf', 16),
           ('Evo-1 (slow)', 'evo1', 'evo1-libero.gguf', 14), ('Octo-small (weak)', 'octo', 'octo-small-libero-f32.gguf', 4)]
 HF = 'https://huggingface.co/vrfai/%s/resolve/%s/%s'

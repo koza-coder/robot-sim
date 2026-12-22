@@ -19,6 +19,9 @@ import mujoco
 from client.vla_cpp_client import VlaCppClient
 from client.adapters import LeRobotPipelineAdapter, Evo1PipelineAdapter, OctoPipelineAdapter, Gr00tPipelineAdapter
 from sim.libero.libero_env import LiberoEnv
+if os.environ.get('ROBOT_SIM_N16_MODEL'):  # GR00T N1.6: 224 or 252 px, from the model file
+    import gr00t_n16
+    gr00t_n16.install(os.environ['ROBOT_SIM_N16_MODEL'])
 
 
 def log(text):

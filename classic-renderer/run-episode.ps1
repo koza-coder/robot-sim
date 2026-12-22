@@ -28,7 +28,7 @@ Say "model $m, arch $Arch, task $TaskSuite $TaskId, replay $Replay, step limit $
 # Octo: its checkpoint holds statistics for several datasets; the server needs the one of the LIBERO task suite (vla.cpp run_libero.sh does the same)
 if ($Arch -eq 'octo' -and -not $env:VLA_OCTO_UNNORM_DATASET) { $env:VLA_OCTO_UNNORM_DATASET = $TaskSuite }
 # GR00T N1.6: tokenizer files and dataset_statistics.json sit next to the model file (whole HF repo vrfai/gr00tn1d6-libero-gguf in one folder)
-$extra = @()
+$extra = @(); $env:ROBOT_SIM_N16_MODEL = $(if ($Arch -eq 'gr00t_n1_6') { $m } else { '' })
 if ($Arch -in 'gr00t_n1_6', 'gr00t_n1_7') { $md = Split-Path -Parent $m; if ($Arch -eq 'gr00t_n1_6' -and -not $env:VLA_GR00T_EMBODIMENT) { $env:VLA_GR00T_EMBODIMENT = 'libero_panda' }; if (-not (Test-Path (Join-Path $md 'tokenizer_config.json'))) { Say "FAILED episode: tokenizer files missing in $md (only the model is there) - launcher, tab Models, select the model, Download selected (fetches only the missing files)"; exit 1 }; $extra = @('--tokenizer', "`"$md`"", '--stats-json', "`"$(Join-Path $md 'dataset_statistics.json')`"") }
 $slog = Join-Path $L "server-$stamp.log"
 Get-Process vla-server, llama-gpumon-real -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$R\server\*" } | ForEach-Object { Say "stopping a leftover server from an earlier run, PID $($_.Id)"; Stop-Process -Id $_.Id -Force }; Start-Sleep -Seconds 1  # it holds port 5555
