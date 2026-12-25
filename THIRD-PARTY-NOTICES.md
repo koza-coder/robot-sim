@@ -12,3 +12,8 @@ The scripts in this repository are MIT (see `LICENSE`). Other parts come from th
 | DirectX Shader Compiler (Microsoft) | `dxcompiler.dll`, `dxil.dll` in the release zip | LLVM/NCSA + Microsoft redistribution terms | loaded at runtime by the D3D12 backend |
 | LIBERO, robosuite, MuJoCo, PyTorch and the other Python packages | downloaded by `setup-libero-windows.bat`, not shipped here | their own (LIBERO MIT, robosuite MIT, MuJoCo Apache-2.0, ...) | simulator |
 | SmolVLA LIBERO GGUF (vrfai/smolvla-libero-gguf) | downloaded by the user, not shipped here | see the model card | robot policy |
+| LeRobot v0.6.0 (Hugging Face) | `simulators/metaworld_config.json`; camera setup, picture flip and step limits in `simulators/sim_client.py` | Apache-2.0 (same text as `licenses/LICENSE-vla.cpp-Apache-2.0.txt`) | Meta-World player |
+| SmolVLM2-500M-Video-Instruct tokenizer (HuggingFaceTB) | `simulators/smolvlm2-tokenizer.json`, unmodified | Apache-2.0 | instruction text for SmolVLA |
+| gym-aloha, Meta-World, MuJoCo, dm_control and the other packages of `setup/requirements-simulators.txt` | downloaded by `setup-simulators-windows.bat`, not shipped here | their own (gym-aloha Apache-2.0, Meta-World MIT, MuJoCo Apache-2.0, ...) | simulators |
+| SmolVLA Meta-World model (lerobot/smolvla_metaworld) | release file `smolvla-metaworld.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
+| ACT transfer-cube GGUF (ravediamond/act-aloha-sim-transfer-cube-gguf) | downloaded by the user, not shipped here | Apache-2.0 | robot policy |

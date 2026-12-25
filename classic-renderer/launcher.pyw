@@ -15,6 +15,9 @@ MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbo
           ('GR00T N1.6 252 px (test)', 'gr00t_n1_6', r'gr00tn1d6-libero\gr00tn1d6-libero-252.gguf', 16),
           ('GR00T N1.7 (NVIDIA; Long only)', 'gr00t_n1_7', r'gr00tn1d7-libero-10\gr00tn1d7-libero-10.gguf', 16),
           ('Evo-1 (slow)', 'evo1', 'evo1-libero.gguf', 14), ('Octo-small (weak)', 'octo', 'octo-small-libero-f32.gguf', 4)]
+# other simulators (simulators\\sim_client.py): name, key, model file, tasks
+SIMS = [('gym-aloha - two arms (ACT model)', 'aloha', 'act-aloha-sim-transfer-cube-f32.gguf', ['transfer_cube']),
+        ('Meta-World - one arm, 50 tasks (SmolVLA model)', 'metaworld', 'smolvla-metaworld.gguf', None)]  # None: from metaworld_config.json
 HF = 'https://huggingface.co/vrfai/%s/resolve/%s/%s'
 # Models tab: name, subfolder of the models folder ('' = the folder itself), vrfai repo, pinned revision,
 # files (path in the repo or a full URL, size in bytes, sha256 from Hugging Face; '' = small file, size check only)
@@ -36,6 +39,10 @@ DOWNLOADS = [
       ('libero_10/dataset_statistics.json', 5319, '')] +
      [(TOK17 + n, size, '') for n, size in (('tokenizer.json', 7032403), ('tokenizer_config.json', 10868), ('chat_template.json', 5502),
                                             ('vocab.json', 2776833), ('merges.txt', 1671839), ('config.json', 1505), ('preprocessor_config.json', 390))]),
+    ('ACT for gym-aloha (transfer cube)', '', '', '',
+     [('https://huggingface.co/ravediamond/act-aloha-sim-transfer-cube-gguf/resolve/f319a4f3c1ea908502f52692624e6db3e663888c/act-aloha-sim-transfer-cube-f32.gguf', 136892672, '96c8f432f3db2d0cdfbcd74e9db09bc7b80632be49cce2503b4e79ba287c56a7')]),
+    ('SmolVLA for Meta-World', '', '', '',
+     [('https://github.com/koza-coder/robot-sim/releases/download/v0.8.0/smolvla-metaworld.gguf', 815049888, 'd6c973f1ef60feabee7bdccc19847f6c794b007ef0a7880c96f4242d5c022019')]),
     ('Evo-1', '', 'evo1-libero-gguf', 'c76eb353aa02c82eb6fc298180aae43b064a5918',
      [('evo1-libero.gguf', 1552316480, 'ef61ec7c4041826b16ffceac222934877ebeaae1002fd5b72c3afa8b301dafd3')]),
     ('Octo-small', '', 'octo-small-libero-gguf', 'a8739ff83b1f399d324cd6fe36b4327e58bbbfd4',
@@ -84,11 +91,15 @@ class App:
         root.title('robot-sim')
         nb = ttk.Notebook(root)
         nb.grid(sticky='nsew')
+        self.nb = nb
         f = ttk.Frame(nb, padding=8)
         nb.add(f, text='Run')
         t = ttk.Frame(nb, padding=8)
         nb.add(t, text='Models')
         self.models_tab(t)
+        o = ttk.Frame(nb, padding=8)
+        nb.add(o, text='Other simulators')
+        self.sims_tab(o, s)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
         f.columnconfigure(1, weight=1)
@@ -145,6 +156,51 @@ class App:
         self.sync()
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(200, self.pump)
+
+    def sims_tab(self, o, s):
+        self.sim = ttk.Combobox(o, state='readonly', values=[x[0] for x in SIMS], width=50)
+        self.sim_task = ttk.Combobox(o, state='readonly', width=50)
+        self.sim_eps, self.sim_seed = tk.IntVar(value=1), tk.IntVar(value=1001)
+        self.sim_view = tk.BooleanVar(value=True)
+        rows = [('Simulator', self.sim), ('Task', self.sim_task), ('Episodes', ttk.Spinbox(o, from_=1, to=50, textvariable=self.sim_eps, width=6)),
+                ('Layout (any number)', ttk.Spinbox(o, from_=0, to=99999, textvariable=self.sim_seed, width=8)),
+                ('', ttk.Checkbutton(o, text='show the 3D window', variable=self.sim_view))]
+        for i, (label, w) in enumerate(rows):
+            ttk.Label(o, text=label).grid(row=i, column=0, sticky='w', pady=2)
+            w.grid(row=i, column=1, sticky='w', pady=2)
+        self.sim_go = ttk.Button(o, text='Start', command=self.run_sim)
+        self.sim_go.grid(row=5, column=0, sticky='w', pady=6)
+        ttk.Label(o, text='Needs setup-simulators-windows.bat once and the model from the Models tab. The output appears in the Run tab; Stop is there too.\n'
+                          'Videos: outputs\\simulators').grid(row=6, column=0, columnspan=2, sticky='w')
+        self.sim.current(0)
+        self.sim.bind('<<ComboboxSelected>>', lambda e: self.fill_sim())
+        self.fill_sim()
+
+    def fill_sim(self):
+        tasks = SIMS[self.sim.current()][3]
+        if tasks is None:
+            tasks = list(json.load(open(os.path.join(ROOT, 'simulators', 'metaworld_config.json'), encoding='utf-8'))['TASK_DESCRIPTIONS'])
+        self.sim_task['values'] = tasks
+        self.sim_task.current(tasks.index('button-press-v3') if 'button-press-v3' in tasks else 0)
+
+    def run_sim(self):
+        if self.proc:
+            self.say('FAILED: something is still running; Stop it first\n')
+            return
+        py = os.path.join(ROOT, 'simulators', '.venv', 'Scripts', 'python.exe')
+        model = os.path.join(self.mdir, SIMS[self.sim.current()][2])
+        self.nb.select(0)
+        for path, hint in ((py, 'run setup-simulators-windows.bat first'), (model, 'download it in the Models tab')):
+            if not os.path.isfile(path):
+                self.say('FAILED: %s is missing: %s\n' % (path, hint))
+                return
+        try:
+            args = [SIMS[self.sim.current()][1], '--task', self.sim_task.get(), '--episodes', self.sim_eps.get(), '--seed', self.sim_seed.get()]
+        except tk.TclError:
+            self.say('FAILED: a number field is not a number\n')
+            return
+        args += ['--server', os.path.join(ROOT, 'server', 'vla-server.exe'), '--model', model, '--out', os.path.join(ROOT, 'outputs', 'simulators')]
+        self.launch([py, '-u', os.path.join(ROOT, 'simulators', 'sim_client.py')] + [str(x) for x in args] + (['--view'] if self.sim_view.get() else []), dict(os.environ))
 
     def models_tab(self, t):
         t.columnconfigure(0, weight=1)
@@ -318,6 +374,9 @@ class App:
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'
         cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, ps)] + [str(a) for a in args]
         self.say('\n> %s %s\n' % (ps, ' '.join(str(a) for a in args)))
+        self.launch(cmd, env)
+
+    def launch(self, cmd, env):
         try:
             self.proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          creationflags=NO_WINDOW)
