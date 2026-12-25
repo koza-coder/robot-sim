@@ -128,7 +128,7 @@ For a Raspberry Pi 5 with Raspberry Pi OS / Debian 13 "trixie" (64 bit). The rob
 2. `cd robot-sim-v0.8.1-pi5-arm64`, then `bash pi/install.sh` (about 1.4 GB, all inside this folder; it names missing system packages).
 3. `bash pi/run.sh aloha` or `bash pi/run.sh metaworld --task drawer-open-v3`. The first start downloads the model. `bash pi/run.sh metaworld --task list` shows the 50 tasks, `--view` opens the 3D window on a desktop.
 
-Every episode is saved as a video in `outputs/`. Another ARM computer: build the server for it with `bash pi/build.sh`. `pi/llama.cpp-arm-f16.patch` makes models with 16-bit weights about 2x faster on ARM processors with fp16; without it llama.cpp multiplies them row by row since its change #31854.
+Every episode is saved as a video in `outputs/`. The Meta-World model starts every answer from new random noise, so the same layout can succeed once and fail the next time; use `--episodes` for a success rate. Another ARM computer: build the server for it with `bash pi/build.sh`. `pi/llama.cpp-arm-f16.patch` makes models with 16-bit weights about 2x faster on ARM processors with fp16; without it llama.cpp multiplies them row by row since its change #31854.
 
 ## Disk space
 
