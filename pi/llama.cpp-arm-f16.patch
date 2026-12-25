@@ -1,0 +1,16 @@
+--- a/ggml/src/ggml-cpu/llamafile/sgemm.cpp
++++ b/ggml/src/ggml-cpu/llamafile/sgemm.cpp
+@@ -4537,6 +4537,13 @@
+             return tb.matmul(m, n);
+         }
+ #elif defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC) && !defined(_MSC_VER)
++        if (Btype == GGML_TYPE_F32) {
++            tinyBLAS<4, float32x4_t, float32x4_t, ggml_fp16_t, float, float> tb{ params,
++                k, (const ggml_fp16_t *)A, lda,
++                (const float *)B, ldb,
++                (float *)C, ldc};
++            return tb.matmul(m, n);
++        }
+         if (n < 8)
+             return false;
+         if (Btype == GGML_TYPE_F16) {

@@ -20,3 +20,4 @@ __pycache__/
 server/cpu/
 server/d3d12-shader-cache/
 launcher-settings.json
+server/vla-server
