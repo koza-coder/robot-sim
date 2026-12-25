@@ -1,8 +1,8 @@
 #!/bin/bash
 # build-windows.sh: cross-builds server/vla-server.exe (Windows x64) on Debian Linux. The exe uses the ggml DLLs of the
 # llama.cpp-directx12 release zip (ggml.dll, ggml-base.dll, ggml-d3d12.dll, cpu\ggml-cpu-*.dll), which the robot-sim release zip ships in server\.
-# Sources: koza-coder/llama.cpp-directx12 tag v0.9.0 (commit 7e5b3038c), vla.cpp 1012c05 + vla.cpp-1012c05-dx12.patch + edit_zmq.py
-#          (static libzmq), stb_image.h (public domain, from the v0.8.1 tag: v0.9.0 no longer ships vendor/stb), protobuf 3.21.12, libzmq 4.3.5, cppzmq 4.10.0 (pinned by SHA-256).
+# Sources: koza-coder/llama.cpp-directx12 tag v0.12.0 (commit d5809a4a9), vla.cpp ed9d038e9 (v1.0.0 + 20 days) + vla.cpp-ed9d038e9-dx12.patch + edit_zmq.py
+#          (static libzmq), stb_image.h (public domain, from the v0.8.1 tag: newer tags no longer ship vendor/stb), protobuf 3.21.12, libzmq 4.3.5, cppzmq 4.10.0 (pinned by SHA-256).
 # Needs:   apt install g++-mingw-w64-x86-64-posix g++ cmake ninja-build git curl python3
 # Usage:   bash build/build-windows.sh [WORK_DIR]      (default ./work)  ->  WORK_DIR/out/vla-server.exe
 set -e
@@ -15,10 +15,10 @@ co() { [ -d "$W/src/$1" ] || { git init -q "$W/src/$1"; git -C "$W/src/$1" fetch
 
 # 1 sources at pinned commits + patches
 L=$W/src/llama.cpp; V=$W/src/vla.cpp
-co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git 7e5b3038c16d6ee68c959c9ef62ceb4b7ca51308
+co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git d5809a4a9849894066e1a1f5b8655c5013581686
 TC=$L/cmake/x86_64-w64-mingw32.cmake
-if [ ! -f $V/.patched ]; then co vla.cpp https://github.com/VinRobotics/vla.cpp.git 1012c05c84343a62dbad381a2913cfe7439b4ed0
-  git -C $V apply $S/vla.cpp-1012c05-dx12.patch; python3 $S/edit_zmq.py $V $P
+if [ ! -f $V/.patched ]; then co vla.cpp https://github.com/VinRobotics/vla.cpp.git ed9d038e9d27c08ba2c6881085c68c931b8ec4ff
+  git -C $V apply $S/vla.cpp-ed9d038e9-dx12.patch; python3 $S/edit_zmq.py $V $P
   get https://raw.githubusercontent.com/koza-coder/llama.cpp-directx12/v0.8.1/vendor/stb/stb_image.h stb_image.h dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
   cp $D/stb_image.h $V/src/serving/stb_image.h; touch $V/.patched; fi
 
@@ -42,7 +42,7 @@ cp $W/src/cppzmq-4.10.0/zmq.hpp $W/src/cppzmq-4.10.0/zmq_addon.hpp $P/include/
 # 3 vla-server.exe
 B=$W/build-server
 [ -f $B/build.ninja ] || cmake -G Ninja -S $V -B $B -DCMAKE_TOOLCHAIN_FILE=$TC \
-  -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_LLAMA=$L -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DVLA_LLAMA_TAG=b11223 \
+  -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_LLAMA=$L -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DVLA_LLAMA_TAG=v1.0.0 -DVLA_COMPILED=OFF \
   -DBUILD_SHARED_LIBS=ON -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DVLA_BUILD_SERVER=ON -DVLA_SPM=OFF \
   -DGGML_D3D12=ON -DGGML_D3D11=OFF -DGGML_OPENGL=OFF \
   -DProtobuf_INCLUDE_DIR=$P/include -DProtobuf_LIBRARY=$P/lib/libprotobuf.a -DProtobuf_LITE_LIBRARY=$P/lib/libprotobuf-lite.a \
