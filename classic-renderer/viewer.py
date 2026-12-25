@@ -23,7 +23,8 @@ os.dup2(2, 1)
 sys.stdout = sys.stderr
 
 # (label, camera name in the model; None = the free camera)
-VIEWS = (('free view', None), ('front camera', 'agentview'), ('wrist camera', 'robot0_eye_in_hand'))
+VIEWS = (('free view', None), ('front camera', 'agentview'), ('wrist camera', 'robot0_eye_in_hand'),
+         ('top camera', 'top'), ('left wrist', 'left_wrist'), ('gripper camera', 'gripperPOV'))   # gym-aloha, Meta-World (folder simulators)
 AXES = np.eye(3)
 AXIS_RGBA = ((0.95, 0.2, 0.2, 1.0), (0.2, 0.85, 0.2, 1.0), (0.25, 0.4, 1.0, 1.0))
 HOT_RGBA = (1.0, 0.9, 0.1, 1.0)
@@ -153,7 +154,6 @@ class View:
         self.cam = mujoco.MjvCamera()
         mujoco.mjv_defaultCamera(self.cam)
         self.opt = mujoco.MjvOption()
-        self.opt.geomgroup[0] = 0      # collision shapes, hidden as in the camera images
         self.opt.sitegroup[:] = 0
         self.pert = mujoco.MjvPerturb()
         self.home = None
@@ -201,6 +201,8 @@ class View:
         model.vis.global_.offheight = max(model.vis.global_.offheight, fh)
         model.vis.global_.glow *= 3                                          # selected object 3x brighter (user 2026-12-18)
         self.model, self.data = model, mujoco.MjData(model)
+        libero = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA.value, 'agentview') >= 0
+        self.opt.geomgroup[0] = 0 if libero else 1      # LIBERO: collision shapes, hidden as in the camera images; other simulators: the robot itself
         self.scene = mujoco.MjvScene(model, maxgeom=10000)
         self.context = mujoco.MjrContext(model, mujoco.mjtFontScale.mjFONTSCALE_150.value)
         self.fixed_scene = mujoco.MjvScene(model, maxgeom=10000)   # its own scene: mouse moves use the free view's
@@ -223,7 +225,7 @@ class View:
 
     def camera_from_scene(self):
         # start close to the camera the policy sees ('agentview'), a little farther out
-        i = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA.value, 'agentview')
+        i = max(mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA.value, n) for n in ('agentview', 'angle', 'corner3'))   # LIBERO, gym-aloha, Meta-World
         if i < 0:
             return (self.model.stat.center.copy(), 1.5 * self.model.stat.extent, 180.0, -30.0)
         pos = self.data.cam_xpos[i].copy()
