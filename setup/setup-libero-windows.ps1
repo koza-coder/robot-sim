@@ -62,7 +62,7 @@ if ($ok) { $ok = Step '02-python' 15 @"
 & '$UV' venv '$R\.venv' --python 3.10; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 & '$PY' --version
 "@ }
-# 3 sources: LIBERO (commit 8f1084e, 2025-03-15) and vla.cpp eval scripts (commit 1012c05, the one our vla exes are built from)
+# 3 sources: LIBERO (commit 8f1084e, 2025-03-15) and vla.cpp eval scripts (commit 1012c05; the newer server in server\ speaks the same protocol)
 if ($ok) { $ok = Step '03-sources' 15 @"
 Invoke-WebRequest -UseBasicParsing -Uri 'https://codeload.github.com/Lifelong-Robot-Learning/LIBERO/zip/8f1084e3132a39270c3a13ebe37270a43ece2a01' -OutFile '$R\libero.zip'
 Expand-Archive -Force '$R\libero.zip' '$R\src-tmp'

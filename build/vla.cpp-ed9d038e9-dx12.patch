@@ -1,13 +1,13 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 7019055..396823a 100644
+index e3b5b63..f05fe39 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -19,7 +19,7 @@ elseif(UNIX)
  endif()
  
  set(_vla_accel "")
--foreach(_flag GGML_CUDA GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL)
-+foreach(_flag GGML_CUDA GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL GGML_D3D12 GGML_D3D11 GGML_OPENGL)
+-foreach(_flag GGML_CUDA GGML_HIP GGML_VULKAN GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL)
++foreach(_flag GGML_CUDA GGML_HIP GGML_VULKAN GGML_SYCL GGML_METAL GGML_OPENVINO GGML_HEXAGON GGML_OPENCL GGML_D3D12 GGML_D3D11 GGML_OPENGL)
      if(${_flag})
          list(APPEND _vla_accel ${_flag})
      endif()
@@ -23,7 +23,7 @@ index 7019055..396823a 100644
      message(FATAL_ERROR
          "GGML_BACKEND_DL=ON is not supported with ${_vla_accel}: the backend is "
          "built as a module and src/backend.h links its init directly.")
-@@ -433,13 +434,19 @@ endif()
+@@ -558,13 +559,19 @@ endif()
  # Hexagon and OpenCL reject some ops the archs build; the wrapper in
  # backend_fallback.cpp runs those on the CPU. It reaches into ggml's internal
  # headers for the backend vtable, hence the private include.
@@ -46,7 +46,7 @@ index 7019055..396823a 100644
  endif()
  
 diff --git a/src/backend.h b/src/backend.h
-index f54e180..aaee6b2 100644
+index f219c86..cf5d42b 100644
 --- a/src/backend.h
 +++ b/src/backend.h
 @@ -34,6 +34,7 @@
@@ -84,7 +84,7 @@ index f54e180..aaee6b2 100644
  #include <mutex>
  #endif
  
-@@ -235,7 +245,7 @@ inline ggml_tensor * geglu(ggml_context * ctx, ggml_tensor * gate, ggml_tensor *
+@@ -300,7 +310,7 @@ inline ggml_tensor * geglu(ggml_context * ctx, ggml_tensor * gate, ggml_tensor *
   * `--weight-dtype` still overrides.
   */
  inline ggml_type default_weight_dtype(ggml_type arch_default) {
@@ -93,7 +93,7 @@ index f54e180..aaee6b2 100644
      return arch_default == GGML_TYPE_BF16 ? GGML_TYPE_F16 : arch_default;
  #else
      return arch_default;
-@@ -406,7 +416,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
+@@ -492,7 +502,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
              std::fprintf(stderr, "%s: ggml_backend_openvino_init failed; falling back to CPU\n", tag);
          }
      }
@@ -102,7 +102,7 @@ index f54e180..aaee6b2 100644
      {
          // Both go through the registry: ggml_backend_hexagon_init is declared
          // but has no definition upstream. VLA_DEVICE indexes the registry's
-@@ -427,7 +437,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
+@@ -510,7 +520,7 @@ inline Backend backend_init(const char * tag, int n_threads) {
              hexagon_default_skel_path();
              ggml_backend_reg_t reg  = ggml_backend_hexagon_reg();
              const char *       what = "Hexagon";
@@ -111,7 +111,7 @@ index f54e180..aaee6b2 100644
              // Adreno's "xmem" F16xF32 GEMM prepacks weights into images: it
              // rounds activations (SmolVLA 5.0e-3 max|delta| against an F32
              // reference, 2.9e-4 without it) and aborts with CL_OUT_OF_RESOURCES
-@@ -437,6 +447,15 @@ inline Backend backend_init(const char * tag, int n_threads) {
+@@ -520,6 +530,15 @@ inline Backend backend_init(const char * tag, int n_threads) {
              std::call_once(xmem_once, [] { setenv_default("GGML_OPENCL_ADRENO_XMEM_GEMM", "0"); });
              ggml_backend_reg_t reg  = ggml_backend_opencl_reg();
              const char *       what = "OpenCL";
@@ -127,7 +127,7 @@ index f54e180..aaee6b2 100644
  #endif
              const int      dev   = backend_device_index();
              const size_t   n_dev = reg ? ggml_backend_reg_dev_count(reg) : 0;
-@@ -456,12 +475,12 @@ inline Backend backend_init(const char * tag, int n_threads) {
+@@ -539,12 +558,12 @@ inline Backend backend_init(const char * tag, int n_threads) {
  #endif
  
      if (!b.handle) {
@@ -259,7 +259,7 @@ index 0000000..b5f8922
 +
 +}  // namespace vla
 diff --git a/src/backend_fallback.cpp b/src/backend_fallback.cpp
-index 7136bc7..0f194ce 100644
+index b9dee8f..61ea065 100644
 --- a/src/backend_fallback.cpp
 +++ b/src/backend_fallback.cpp
 @@ -17,6 +17,7 @@
@@ -270,7 +270,7 @@ index 7136bc7..0f194ce 100644
  // Internal: the backend vtable, and struct ggml_cgraph for slicing a graph.
  // ggml_graph_view itself is not exported from ggml-base.dll, so the slice is
  // built here the same way.
-@@ -260,7 +261,7 @@ void fb_free(ggml_backend_t be) {
+@@ -272,7 +273,7 @@ void fb_free(ggml_backend_t be) {
      }
      ggml_backend_free(fc->accel);
      ggml_backend_free(fc->cpu);
@@ -279,7 +279,7 @@ index 7136bc7..0f194ce 100644
      delete fc;
      delete be;
  }
-@@ -411,21 +412,21 @@ ggml_guid_t fb_guid() {
+@@ -490,21 +491,21 @@ ggml_guid_t fb_guid() {
  }  // namespace
  
  ggml_backend_t fallback_backend_new(ggml_backend_t accel, int n_threads) {
@@ -306,10 +306,10 @@ index 7136bc7..0f194ce 100644
      const char * st = std::getenv("VLA_FALLBACK_STATS");
      fc->stats  = st && st[0] == '1';
 diff --git a/src/models/bitvla.cpp b/src/models/bitvla.cpp
-index a3509d2..bdc601e 100644
+index 9375d25..b7df88d 100644
 --- a/src/models/bitvla.cpp
 +++ b/src/models/bitvla.cpp
-@@ -619,12 +619,12 @@ std::unique_ptr<ModelArchBase> bitvla_create(const std::string& mmproj_path,
+@@ -624,12 +624,12 @@ std::unique_ptr<ModelArchBase> bitvla_create(const std::string& mmproj_path,
  
      // Not backend_init: the ggml graph stays on CPU and the LM offloads through
      // the ternary CUDA kernels below.
@@ -324,11 +324,29 @@ index a3509d2..bdc601e 100644
      std::printf("vla(bitvla): ggml backend = CPU (%d threads) - CUDA LM module activates below if available\n", m->n_threads);
  
      ggml_init_params wp = {  (size_t) 32*1024*1024,  nullptr,  true };
+diff --git a/src/models/smolvla.cpp b/src/models/smolvla.cpp
+index 7a31ee6..666b7fe 100644
+--- a/src/models/smolvla.cpp
++++ b/src/models/smolvla.cpp
+@@ -1223,11 +1223,11 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
+         return W;
+     };
+ 
+-    // gate|up as one weight: the fused graph's, and on Hexagon attn_mlp's. A
++    // gate|up as one weight: the fused graph's, and on Hexagon, DX12, DX11 and OpenGL attn_mlp's. A
+     // part streamed into a view loads as float, so a stack whose gate the file
+     // packs keeps the two apart.
+     bool fuse_vlm_gu = m->fused_lm, fuse_exp_gu = m->fused_lm;
+-#ifdef GGML_USE_HEXAGON
++#if defined(GGML_USE_HEXAGON) || defined(GGML_USE_D3D12) || defined(GGML_USE_D3D11) || defined(GGML_USE_OPENGL)
+     {
+         const auto file_float = [&](const char * name) {
+             const ggml_type ft = use_gguf ? gst.file_type(hf_to_gguf(name)) : GGML_TYPE_COUNT;
 diff --git a/src/serving/vla-cli.cpp b/src/serving/vla-cli.cpp
-index b9074ad..59d484a 100644
+index 992e69a..27b366e 100644
 --- a/src/serving/vla-cli.cpp
 +++ b/src/serving/vla-cli.cpp
-@@ -36,6 +36,7 @@
+@@ -37,6 +37,7 @@
  #pragma GCC diagnostic push
  #pragma GCC diagnostic ignored "-Wunused-function"
  #include "stb_image.h"
@@ -336,7 +354,7 @@ index b9074ad..59d484a 100644
  #pragma GCC diagnostic pop
  
  #include <cerrno>
-@@ -43,6 +44,12 @@
+@@ -44,6 +45,12 @@
  #include <cmath>
  #include <cstdint>
  #include <cstdio>
@@ -349,8 +367,8 @@ index b9074ad..59d484a 100644
  #include <cstdlib>
  #include <filesystem>
  #include <string>
-@@ -270,6 +277,9 @@ int main(int argc, char ** argv) {
-     bool pretty = false;
+@@ -276,6 +283,9 @@ int main(int argc, char ** argv) {
+     bool libero = false;
      Options opts;
      std::string opt_err;
 +    bool llama_mode = false;
@@ -359,7 +377,7 @@ index b9074ad..59d484a 100644
  
      for (int i=1; i<argc; ++i) {
          const std::string a = argv[i];
-@@ -280,6 +290,12 @@ int main(int argc, char ** argv) {
+@@ -286,6 +296,12 @@ int main(int argc, char ** argv) {
              }
              return argv[++i];
          };
@@ -372,7 +390,7 @@ index b9074ad..59d484a 100644
          if      (a == "--mmproj")
              mmproj = need("--mmproj");
          else if (a == "--ckpt")    ckpt = need("--ckpt");
-@@ -306,6 +322,18 @@ int main(int argc, char ** argv) {
+@@ -313,6 +329,18 @@ int main(int argc, char ** argv) {
              return 1;
          }
      }
@@ -391,7 +409,7 @@ index b9074ad..59d484a 100644
      if (!opts.load_json(config_path, opt_err)) {
          std::fprintf(stderr, "vla-cli: %s\n", opt_err.c_str());
          return 1;
-@@ -332,6 +360,13 @@ int main(int argc, char ** argv) {
+@@ -339,6 +367,13 @@ int main(int argc, char ** argv) {
          std::fprintf(stderr, "vla-cli: cannot detect the arch of %s\n", ckpt.c_str());
          return 1;
      }
@@ -402,10 +420,10 @@ index b9074ad..59d484a 100644
 +        else if (arch == Arch::EVO1) nv = 3;
 +        image_paths.assign(nv, "embedded");
 +    }
-     // ACT reads no instruction; every other arch needs one.
-     const bool takes_lang = arch != Arch::ACT;
-     if (takes_lang && tokens_s.empty() && text_s.empty()) {
-@@ -368,12 +403,19 @@ int main(int argc, char ** argv) {
+     // ACT reads no instruction; every other built-in arch needs one. A compiled
+     // program says in its manifest, which predict() checks after the load.
+     const bool takes_lang = arch != Arch::ACT && arch != Arch::COMPILED;
+@@ -386,12 +421,19 @@ int main(int argc, char ** argv) {
      }
      if (!parse_ints(tokens_s, lang))
          return 1;
@@ -425,7 +443,7 @@ index b9074ad..59d484a 100644
      if (!m) {
          std::fprintf(stderr, "vla-cli: model_load failed\n");
          return 1;
-@@ -389,7 +431,23 @@ int main(int argc, char ** argv) {
+@@ -412,7 +454,23 @@ int main(int argc, char ** argv) {
      std::vector<ImageView>            views(image_paths.size());
      for (size_t v=0; v<image_paths.size(); ++v) {
          int w = 0, h = 0;
@@ -450,7 +468,7 @@ index b9074ad..59d484a 100644
              model_free(m);
              return 1;
          }
-@@ -408,13 +466,48 @@ int main(int argc, char ** argv) {
+@@ -431,13 +489,48 @@ int main(int argc, char ** argv) {
      in.state       = state.data();
      in.noise       = nullptr;  // predict() samples N(0,1) when omitted
  
@@ -496,9 +514,9 @@ index b9074ad..59d484a 100644
 +                         cpu1 - cpu0, wall1 - wall0, (wall1 - wall0) > 0 ? (cpu1 - cpu0) / (wall1 - wall0) : 0.0);
 +        }
 +    }
-     const int64_t cols = cfg.max_action_dim > 0 ? cfg.max_action_dim : 1;
-     if (pretty) {
-         for (size_t i=0; i<act.size(); ++i)
+     int64_t cols = cfg.max_action_dim > 0 ? cfg.max_action_dim : 1;
+     if (libero) {  // checked above: Cosmos3 Policy, 10 columns
+         std::vector<float> cmd;
 diff --git a/src/serving/vla_embedded_img.h b/src/serving/vla_embedded_img.h
 new file mode 100644
 index 0000000..e0e4592
