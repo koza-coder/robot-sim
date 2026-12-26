@@ -48,14 +48,29 @@ DOWNLOADS = [
     ('Octo-small', '', 'octo-small-libero-gguf', 'a8739ff83b1f399d324cd6fe36b4327e58bbbfd4',
      [('octo-small-libero-f32.gguf', 547499200, '9b4e719b801119839beb5f81192c2f39844c78e0337ff8e686e64d9a90b0fab5')]),
 ]
+# LIBERO-PRO: the same scene sets with one thing changed (setup-libero-pro-windows.bat)
+CHANGES = [('', 'none (original LIBERO)'), ('lan', 'instruction reworded'), ('object', 'other objects (colour, size)'), ('swap', 'positions changed'), ('task', 'other task')]
+PRO = os.path.join(ROOT, 'LIBERO-PRO', 'libero', 'libero')
 TASK_MAP = os.path.join(ROOT, 'LIBERO', 'libero', 'libero', 'benchmark', 'libero_suite_task_map.py')
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 
-def task_names():
+def pro_tasks(suite):
+    """Instructions of a LIBERO-PRO set as the robot gets them (libero_pro.py); index = task id. Empty if not set up."""
+    try:
+        names = task_names(os.path.join(PRO, 'benchmark', 'libero_suite_task_map.py'))[suite]
+        if not suite.endswith(('_lan', '_task')):
+            return names if os.path.isdir(os.path.join(PRO, 'bddl_files', suite)) else []
+        text = [open(os.path.join(PRO, 'bddl_files', suite, n + '.bddl'), encoding='utf-8').read() for n in names]
+        return [' '.join(t.split('(:language', 1)[1].split(')', 1)[0].split()) for t in text]
+    except (OSError, KeyError, IndexError):
+        return []
+
+
+def task_names(path=TASK_MAP):
     """Task names per suite from LIBERO's own list (read, not imported); index = task id. Empty if LIBERO is not set up."""
     try:
-        tree = ast.parse(open(TASK_MAP, encoding='utf-8').read())
+        tree = ast.parse(open(path, encoding='utf-8').read())
         for node in tree.body:
             if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'libero_task_map':
                 return ast.literal_eval(node.value)
@@ -109,6 +124,7 @@ class App:
         ttk.Radiobutton(m, text='Interactive (type commands to the robot)', variable=self.mode, value='interactive', command=self.sync).pack(side='left')
         ttk.Radiobutton(m, text='Watch episodes (success rate, video)', variable=self.mode, value='episodes', command=self.sync).pack(side='left', padx=12)
         self.suite = ttk.Combobox(f, state='readonly', values=[t for _, t in SUITES], width=64)
+        self.change = ttk.Combobox(f, state='readonly', values=[t for _, t in CHANGES], width=30)
         self.task = ttk.Combobox(f, state='readonly', width=60)
         self.model = ttk.Combobox(f, state='readonly', values=[m[0] for m in MODELS], width=20)
         self.start = tk.IntVar(value=s.get('start', 0))
@@ -121,7 +137,7 @@ class App:
         self.record = tk.BooleanVar(value=s.get('record', False))
         self.cpu = tk.BooleanVar(value=False)  # not remembered: a CPU run is a one-off reference check
         self.phys = tk.BooleanVar(value=s.get('phys', False))
-        rows = [('Scene set', self.suite), ('Task', self.task), ('Model', self.model),
+        rows = [('Scene set', self.suite), ('Change (LIBERO-PRO)', self.change), ('Task', self.task), ('Model', self.model),
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6)),
                 ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
@@ -149,7 +165,9 @@ class App:
         f.rowconfigure(len(rows) + 2, weight=1)
         self.suite.current([k for k, _ in SUITES].index(s.get('suite', 'goal')) if s.get('suite') in [k for k, _ in SUITES] else 0)
         self.model.current([m[0] for m in MODELS].index(s['model']) if s.get('model') in [m[0] for m in MODELS] else 0)
-        self.suite.bind('<<ComboboxSelected>>', lambda e: self.fill_tasks(0))
+        self.change.current([k for k, _ in CHANGES].index(s.get('change', '')) if s.get('change', '') in [k for k, _ in CHANGES] else 0)
+        for w in (self.suite, self.change):
+            w.bind('<<ComboboxSelected>>', lambda e: self.fill_tasks(0))
         self.model.bind('<<ComboboxSelected>>', lambda e: self.replay.set(MODELS[self.model.current()][3]))
         self.replay.set(s['replay'] if s.get('model') == MODELS[self.model.current()][0] and s.get('replay') else MODELS[self.model.current()][3])
         self.fill_tasks(s.get('task', 0))
@@ -323,8 +341,12 @@ class App:
     def suite_key(self):
         return SUITES[self.suite.current()][0]
 
+    def change_key(self):
+        return CHANGES[self.change.current()][0]
+
     def fill_tasks(self, idx):
-        names = self.names.get('libero_' + self.suite_key(), [])
+        change = self.change_key()
+        names = pro_tasks('libero_%s_%s' % (self.suite_key(), change)) if change else self.names.get('libero_' + self.suite_key(), [])
         n = len(names) or (90 if self.suite_key() == '90' else 10)
         self.task['values'] = ['%d  %s' % (i, pretty(names[i]) if names else 'task %d' % i) for i in range(n)]
         self.task.current(min(idx, n - 1))
@@ -360,7 +382,17 @@ class App:
         if arch == 'gr00t_n1_7' and suite != '10':
             self.say('FAILED: the GR00T N1.7 model here is NVIDIA\'s Long (LIBERO-10) model; choose the Long scene set\n')
             return
-        json.dump({'mode': self.mode.get(), 'suite': suite, 'task': task, 'model': name, 'start': start, 'episodes': eps,
+        change = self.change_key()
+        if change and self.mode.get() == 'interactive':
+            self.say('FAILED: the LIBERO-PRO changes work only with Watch episodes; set Change to none or choose Watch episodes\n')
+            return
+        if change and suite == '90':
+            self.say('FAILED: LIBERO-PRO has no changed version of the 90 set; choose another scene set\n')
+            return
+        if change and not pro_tasks('libero_%s_%s' % (suite, change)):
+            self.say('FAILED: LIBERO-PRO is not set up; run setup-libero-pro-windows.bat once\n')
+            return
+        json.dump({'mode': self.mode.get(), 'suite': suite, 'change': change, 'task': task, 'model': name, 'start': start, 'episodes': eps,
                    'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.cpu.get():
@@ -370,7 +402,7 @@ class App:
         if self.mode.get() == 'interactive':
             ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after, int(self.record.get())]
         else:
-            ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite, start, after, ep_steps]
+            ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite + ('_' + change if change else ''), start, after, ep_steps]
             env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'
         cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, ps)] + [str(a) for a in args]
         self.say('\n> %s %s\n' % (ps, ' '.join(str(a) for a in args)))
