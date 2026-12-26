@@ -19,4 +19,8 @@ The scripts in this repository are MIT (see `LICENSE`). Other parts come from th
 | SmolVLA Meta-World model (lerobot/smolvla_metaworld) | release file `smolvla-metaworld.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
 | RoboCasa 3443cdf3, robosuite 5ce6643f, vla.cpp ed9d038e9 (`eval/`) | downloaded by `pi/install-robocasa.sh`, not shipped here | code MIT / MIT / Apache-2.0, RoboCasa graphics CC BY 4.0 | kitchen simulator |
 | SmolVLA RoboCasa model (lerobot/smolvla_robocasa f7af588d) | release file `smolvla-robocasa.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
+| VLABench cf588fe6 (OpenMOSS) | downloaded by `pi/install-vlabench.sh`, not shipped here | code MIT | table-top simulator |
+| VLABench objects (Hugging Face dataset lerobot/vlabench-assets 08d7a447) | downloaded by `setup/fetch_vlabench.py`, not shipped here | no licence stated there | objects and room |
+| SmolVLA VLABench model (lerobot/smolvla_vlabench 7ef37081) | release file `smolvla-vlabench.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
+| LeRobot (Hugging Face), `sim/integrations/vlabench.py` | position values, movement values and inverse kinematics in `simulators/vlabench_client.py` | Apache-2.0 (same text as `licenses/LICENSE-vla.cpp-Apache-2.0.txt`) | VLABench player |
 | ACT transfer-cube GGUF (ravediamond/act-aloha-sim-transfer-cube-gguf) | downloaded by the user, not shipped here | Apache-2.0 | robot policy |
