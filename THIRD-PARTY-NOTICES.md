@@ -11,6 +11,7 @@ The scripts in this repository are MIT (see `LICENSE`). Other parts come from th
 | cppzmq | 4.10.0 | MIT | headers |
 | DirectX Shader Compiler (Microsoft) | `dxcompiler.dll`, `dxil.dll` in the release zip | LLVM/NCSA + Microsoft redistribution terms | loaded at runtime by the D3D12 backend |
 | LIBERO, robosuite, MuJoCo, PyTorch and the other Python packages | downloaded by `setup-libero-windows.bat`, not shipped here | their own (LIBERO MIT, robosuite MIT, MuJoCo Apache-2.0, ...) | simulator |
+| LIBERO-PRO (Zxy-MLlab/LIBERO-PRO eafdb8094, task files zhouxueyang/LIBERO-Pro) | downloaded by `setup-libero-pro-windows.bat`, not shipped here | code MIT, task files CC BY 4.0 | changed LIBERO tasks |
 | SmolVLA LIBERO GGUF (vrfai/smolvla-libero-gguf) | downloaded by the user, not shipped here | see the model card | robot policy |
 | LeRobot v0.6.0 (Hugging Face) | `simulators/metaworld_config.json`; camera setup, picture flip and step limits in `simulators/sim_client.py` | Apache-2.0 (same text as `licenses/LICENSE-vla.cpp-Apache-2.0.txt`) | Meta-World player |
 | SmolVLM2-500M-Video-Instruct tokenizer (HuggingFaceTB) | `simulators/smolvlm2-tokenizer.json`, unmodified | Apache-2.0 | instruction text for SmolVLA |

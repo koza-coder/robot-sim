@@ -9,6 +9,9 @@ ev = os.path.join(root, "vla-eval", "eval")
 sys.path.insert(0, ev)
 # progress: one flushed "PROGRESS step N" line every 10 env steps (run-episode.ps1 draws its bar from it)
 from client.vla_cpp_client import VlaCppClient
+if os.environ.get('ROBOT_SIM_PRO') == '1':  # LIBERO-PRO's changed sets
+    import libero_pro
+    libero_pro.install()
 if os.environ.get('ROBOT_SIM_N16_MODEL'):  # GR00T N1.6: 224 or 252 px, from the model file
     import gr00t_n16
     gr00t_n16.install(os.environ['ROBOT_SIM_N16_MODEL'])

@@ -21,3 +21,6 @@ server/cpu/
 server/d3d12-shader-cache/
 launcher-settings.json
 server/vla-server
+LIBERO-PRO/
+libero-pro-config/
+render-test-pro.png
