@@ -27,7 +27,7 @@ It needs nothing new (Python's own tkinter from the setup). The `.bat` files bel
 | Octo-small (weak) | `octo-small-libero-f32.gguf` | |
 
 
-1. Download `robot-sim-v0.8.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
+1. Download `robot-sim-v0.9.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
 2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
    - uv, then Python 3.10;
    - the LIBERO and vla.cpp sources;
