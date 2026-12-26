@@ -1,0 +1,5 @@
+Tasks whose objects are installed; results on a Raspberry Pi 5:
+insert_flower   put the named flower into the vase   1 of 2
+select_fruit    put the named fruit onto the plate   1 of 1
+select_poker    lift the named card                  0 of 4 (takes a wrong card)
+VLABench's other tasks need more objects, which this package does not install.
