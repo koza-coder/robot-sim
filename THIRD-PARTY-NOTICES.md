@@ -17,4 +17,6 @@ The scripts in this repository are MIT (see `LICENSE`). Other parts come from th
 | SmolVLM2-500M-Video-Instruct tokenizer (HuggingFaceTB) | `simulators/smolvlm2-tokenizer.json`, unmodified | Apache-2.0 | instruction text for SmolVLA |
 | gym-aloha, Meta-World, MuJoCo, dm_control and the other packages of `setup/requirements-simulators.txt` | downloaded by `setup-simulators-windows.bat`, not shipped here | their own (gym-aloha Apache-2.0, Meta-World MIT, MuJoCo Apache-2.0, ...) | simulators |
 | SmolVLA Meta-World model (lerobot/smolvla_metaworld) | release file `smolvla-metaworld.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
+| RoboCasa 3443cdf3, robosuite 5ce6643f, vla.cpp ed9d038e9 (`eval/`) | downloaded by `pi/install-robocasa.sh`, not shipped here | code MIT / MIT / Apache-2.0, RoboCasa graphics CC BY 4.0 | kitchen simulator |
+| SmolVLA RoboCasa model (lerobot/smolvla_robocasa f7af588d) | release file `smolvla-robocasa.gguf`: converted to GGUF with vla.cpp's `convert_smolvla_to_gguf.py`, weights otherwise unchanged | Apache-2.0 | robot policy |
 | ACT transfer-cube GGUF (ravediamond/act-aloha-sim-transfer-cube-gguf) | downloaded by the user, not shipped here | Apache-2.0 | robot policy |

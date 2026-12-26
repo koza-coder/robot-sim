@@ -1,0 +1,9 @@
+Tasks that start with the installed graphics; each was tried once or more on a Raspberry Pi 5:
+TurnOnElectricKettle
+CloseToasterOvenDoor
+SlideDishwasherRack
+TurnOnSinkFaucet
+CloseBlenderLid
+CloseFridge
+OpenDrawer
+Others of RoboCasa's 365 tasks may need its large object packs, which this package does not install (for example TurnOnMicrowave).
