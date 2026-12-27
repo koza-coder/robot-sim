@@ -1,11 +1,13 @@
-# launcher.pyw (Claude 2026-12-16): one window instead of the run-*.bat arguments. Python standard library only (tkinter).
-# Starts run-episode.ps1 or run-interactive.ps1 with the chosen values and shows their output. Start: run-gui.bat.
-import ast, hashlib, json, os, queue, subprocess, sys, threading, urllib.request
+# launcher.pyw (Claude 2026-12-16): the robot-sim window. Python standard library only (tkinter).
+# Starts run_robot.py or simulators/sim_client.py with the chosen values and shows their output. Start: the robot-sim shortcut (app\.venv\Scripts\pythonw.exe).
+import ast, json, os, queue, subprocess, sys, threading
 import tkinter as tk
 from tkinter import font, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)  # install root (this file sits in classic-renderer)
+sys.path.insert(0, HERE)
+import models
 SETTINGS = os.path.join(HERE, 'launcher-settings.json')
 SUITES = [('goal', 'Goal - 10 commands in one kitchen (LIBERO-Goal)'), ('object', 'Object - pick a grocery item into the basket (LIBERO-Object)'),
           ('spatial', 'Spatial - which black bowl goes on the plate (LIBERO-Spatial)'), ('10', 'Long - 10 two-step tasks (LIBERO-10, LIBERO-Long)'), ('90', '90 - many scenes (LIBERO-90)')]
@@ -18,41 +20,18 @@ MODELS = [('SmolVLA', 'smolvla', 'smolvla-libero.gguf', 10), ('TurboVLA', 'turbo
 # other simulators (simulators\\sim_client.py): name, key, model file, tasks
 SIMS = [('gym-aloha - two arms (ACT model)', 'aloha', 'act-aloha-sim-transfer-cube-f32.gguf', ['transfer_cube']),
         ('Meta-World - one arm, 50 tasks (SmolVLA model)', 'metaworld', 'smolvla-metaworld.gguf', None)]  # None: from metaworld_config.json
-HF = 'https://huggingface.co/vrfai/%s/resolve/%s/%s'
-# Models tab: name, subfolder of the models folder ('' = the folder itself), vrfai repo, pinned revision,
-# files (path in the repo or a full URL, size in bytes, sha256 from Hugging Face; '' = small file, size check only)
-# GR00T N1.7 text tokenizer: nvidia/Cosmos-Reason2-2B is gated (login); Simoji's copy has the same files (same git blob ids).
-TOK17 = 'https://huggingface.co/Simoji/Cosmos-Reason2-2B/resolve/e11b59e1dea3767d747b693e70d2db8931ef398c/'
-DOWNLOADS = [
-    ('SmolVLA', '', 'smolvla-libero-gguf', '349851cd4e872d199c75e1802f037c8026767190',
-     [('smolvla-libero.gguf', 1126360736, '6fb2d475c98b4c2cef3e27c4eff4e67b483740cbf983fff320a3b8a5e5f74fe8')]),
-    ('TurboVLA', '', 'turbovla-libero-gguf', '3486fe301e08d41f296a298d1553505bba54df90',
-     [('turbovla-libero-f32.gguf', 861940224, '6f44aa37f65d9210e46732ebd987ebe19ffb6a87a8b1168f5e603d88dd8c6131')]),
-    ('pi0.5', '', 'pi05-libero-gguf', 'b8e458bc549a81cd0e9f63d0e91033e5d9cc5d82',
-     [('pi05-libero.gguf', 12586925728, 'f9b585b12cbe56bc6b531d40cc45dd1f9036478d5b9f200c1b32aaf323ef6471')]),
-    ('GR00T N1.6 (community LIBERO model)', 'gr00tn1d6-libero', 'gr00tn1d6-libero-gguf', '6f0696c910e2ad9382c8bb151ef8de084acb8b0c',
-     [('gr00tn1d6-libero.gguf', 9161741408, 'f93052789fb4dbc99ba77222ed7ec60b628ed7802c91e1d2a5a4a2634cb71f3e'),
-      ('added_tokens.json', 941, ''), ('chat_template.json', 1023, ''), ('dataset_statistics.json', 5262, ''), ('merges.txt', 1671852, ''),
-      ('special_tokens_map.json', 781, ''), ('tokenizer_config.json', 12035, ''), ('vocab.json', 3383407, '')]),
-    ('GR00T N1.7 LIBERO-10 (NVIDIA; Long scene set only)', 'gr00tn1d7-libero-10', 'gr00tn1d7-libero-gguf', '5fd0b510b98b67a9328c4134d7ba0bbd256cbcfb',
-     [('libero_10/gr00tn1d7-libero-10.gguf', 6292421760, 'cfcee4f65a22f952999946d0262cd1020facd458f2b1ffce06ff6c1c39058a84'),
-      ('libero_10/dataset_statistics.json', 5319, '')] +
-     [(TOK17 + n, size, '') for n, size in (('tokenizer.json', 7032403), ('tokenizer_config.json', 10868), ('chat_template.json', 5502),
-                                            ('vocab.json', 2776833), ('merges.txt', 1671839), ('config.json', 1505), ('preprocessor_config.json', 390))]),
-    ('ACT for gym-aloha (transfer cube)', '', '', '',
-     [('https://huggingface.co/ravediamond/act-aloha-sim-transfer-cube-gguf/resolve/f319a4f3c1ea908502f52692624e6db3e663888c/act-aloha-sim-transfer-cube-f32.gguf', 136892672, '96c8f432f3db2d0cdfbcd74e9db09bc7b80632be49cce2503b4e79ba287c56a7')]),
-    ('SmolVLA for Meta-World', '', '', '',
-     [('https://github.com/koza-coder/robot-sim/releases/download/v0.8.0/smolvla-metaworld.gguf', 815049888, 'd6c973f1ef60feabee7bdccc19847f6c794b007ef0a7880c96f4242d5c022019')]),
-    ('Evo-1', '', 'evo1-libero-gguf', 'c76eb353aa02c82eb6fc298180aae43b064a5918',
-     [('evo1-libero.gguf', 1552316480, 'ef61ec7c4041826b16ffceac222934877ebeaae1002fd5b72c3afa8b301dafd3')]),
-    ('Octo-small', '', 'octo-small-libero-gguf', 'a8739ff83b1f399d324cd6fe36b4327e58bbbfd4',
-     [('octo-small-libero-f32.gguf', 547499200, '9b4e719b801119839beb5f81192c2f39844c78e0337ff8e686e64d9a90b0fab5')]),
-]
-# LIBERO-PRO: the same scene sets with one thing changed (setup-libero-pro-windows.bat)
+DOWNLOADS = models.DOWNLOADS  # Models tab
+# LIBERO-PRO: the same scene sets with one thing changed (package LIBERO-PRO)
 CHANGES = [('', 'none (original LIBERO)'), ('lan', 'instruction reworded'), ('object', 'other objects (colour, size)'), ('swap', 'positions changed'), ('task', 'other task')]
 PRO = os.path.join(ROOT, 'LIBERO-PRO', 'libero', 'libero')
 TASK_MAP = os.path.join(ROOT, 'LIBERO', 'libero', 'libero', 'benchmark', 'libero_suite_task_map.py')
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
+
+
+def console_python():
+    """python.exe next to the pythonw.exe that runs this window"""
+    p = os.path.join(os.path.dirname(sys.executable), 'python.exe')
+    return p if os.path.isfile(p) else sys.executable
 
 
 def pro_tasks(suite):
@@ -80,7 +59,7 @@ def task_names(path=TASK_MAP):
 
 
 def models_dir():
-    """Same search as run-episode.ps1: <install>\\models, else the first <drive>:\\llamacppdx12\\models, else <install>\\models (created)."""
+    """Same search as run_robot.py: <install>\\models, else the first <drive>:\\llamacppdx12\\models, else <install>\\models (created)."""
     p = os.path.join(ROOT, 'models')
     if os.path.isdir(p) or os.name != 'nt':
         return p
@@ -104,6 +83,8 @@ class App:
         self.names = task_names()
         s = self.load()
         root.title('robot-sim')
+        if os.name == 'nt':
+            root.iconbitmap(default=os.path.join(HERE, 'robot-sim.ico'))
         nb = ttk.Notebook(root)
         nb.grid(sticky='nsew')
         self.nb = nb
@@ -160,6 +141,7 @@ class App:
         self.stop_b.pack(side='left', padx=6)
         ttk.Button(b, text='Videos folder', command=lambda: self.open_dir('outputs')).pack(side='left', padx=6)
         ttk.Button(b, text='Logs folder', command=lambda: self.open_dir('logs')).pack(side='left')
+        ttk.Button(b, text='Add packages ...', command=self.packages).pack(side='left', padx=6)
         self.out = tk.Text(f, height=18, width=100, wrap='word', state='disabled')
         self.out.grid(row=len(rows) + 2, column=0, columnspan=3, sticky='nsew')
         f.rowconfigure(len(rows) + 2, weight=1)
@@ -175,6 +157,20 @@ class App:
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(200, self.pump)
 
+    def packages(self):
+        """The download window of the setup program (setup/install.py); the lists here are read again when it closes"""
+        p = subprocess.Popen([sys.executable, os.path.join(ROOT, 'setup', 'install.py'), '--window'], cwd=ROOT)
+
+        def wait():
+            if p.poll() is None:
+                self.root.after(1000, wait)
+                return
+            self.mdir, self.names = models_dir(), task_names()
+            self.fill_tasks(self.task.current())
+            for i, d in enumerate(DOWNLOADS):
+                self.tree.set(str(i), 'state', models.state(d, self.mdir))
+        wait()
+
     def sims_tab(self, o, s):
         self.sim = ttk.Combobox(o, state='readonly', values=[x[0] for x in SIMS], width=50)
         self.sim_task = ttk.Combobox(o, state='readonly', width=50)
@@ -188,7 +184,7 @@ class App:
             w.grid(row=i, column=1, sticky='w', pady=2)
         self.sim_go = ttk.Button(o, text='Start', command=self.run_sim)
         self.sim_go.grid(row=5, column=0, sticky='w', pady=6)
-        ttk.Label(o, text='Needs setup-simulators-windows.bat once and the model from the Models tab. The output appears in the Run tab; Stop is there too.\n'
+        ttk.Label(o, text='Needs the package gym-aloha and Meta-World (Run tab, Add packages) and the model from the Models tab. The output appears in the Run tab; Stop is there too.\n'
                           'Videos: outputs\\simulators').grid(row=6, column=0, columnspan=2, sticky='w')
         self.sim.current(0)
         self.sim.bind('<<ComboboxSelected>>', lambda e: self.fill_sim())
@@ -208,7 +204,7 @@ class App:
         py = os.path.join(ROOT, 'simulators', '.venv', 'Scripts', 'python.exe')
         model = os.path.join(self.mdir, SIMS[self.sim.current()][2])
         self.nb.select(0)
-        for path, hint in ((py, 'run setup-simulators-windows.bat first'), (model, 'download it in the Models tab')):
+        for path, hint in ((py, 'install the package gym-aloha and Meta-World with Add packages'), (model, 'download it in the Models tab')):
             if not os.path.isfile(path):
                 self.say('FAILED: %s is missing: %s\n' % (path, hint))
                 return
@@ -231,7 +227,7 @@ class App:
         self.tree.column('size', width=110)
         self.tree.column('state', width=380)
         for i, d in enumerate(DOWNLOADS):
-            self.tree.insert('', 'end', iid=str(i), text=d[0], values=('%.2f GB' % (sum(x[1] for x in d[4]) / 1e9), self.dl_state(d)))
+            self.tree.insert('', 'end', iid=str(i), text=d[0], values=('%.2f GB' % (sum(x[1] for x in d[4]) / 1e9), models.state(d, self.mdir)))
         self.tree.grid(row=1, column=0, sticky='nsew', pady=6)
         b = ttk.Frame(t)
         b.grid(row=2, column=0, sticky='w')
@@ -244,14 +240,6 @@ class App:
         self.dl_bar.grid(row=3, column=0, sticky='w', pady=6)
         self.dl_msg = ttk.Label(t, text='Select one or more rows (Ctrl+click), then Download selected. A stopped download continues where it stopped.')
         self.dl_msg.grid(row=4, column=0, sticky='w')
-
-    def dl_state(self, d):
-        files = [os.path.join(self.mdir, d[1], os.path.basename(x[0])) for x in d[4]]
-        if all(os.path.isfile(p) and os.path.getsize(p) == x[1] for p, x in zip(files, d[4])):
-            return 'ready'
-        if any(os.path.isfile(p) or os.path.isfile(p + '.part') for p in files):
-            return 'partly downloaded'
-        return 'not downloaded'
 
     def download(self):
         rows = self.tree.selection()
@@ -269,68 +257,12 @@ class App:
 
     def fetch(self, rows):
         for iid in rows:
-            name, sub, repo, rev, files = DOWNLOADS[int(iid)]
-            d = os.path.join(self.mdir, sub)
-            total, base, bad = sum(x[1] for x in files), 0, ''
             self.dl_q.put(('row', iid, 'downloading'))
-            for path, size, sha in files:
-                out = os.path.join(d, os.path.basename(path))
-                if not (os.path.isfile(out) and os.path.getsize(out) == size):
-                    os.makedirs(d, exist_ok=True)
-                    for _ in range(3):  # a dropped connection resumes from the .part file
-                        bad = self.get(path if path.startswith('https://') else HF % (repo, rev, path), out, size, lambda n, b=base: self.dl_q.put(
-                            ('bar', (b + n) / total, '%s: %.2f of %.2f GB' % (name, (b + n) / 1e9, total / 1e9))))
-                        if not bad or self.dl_stop:
-                            break
-                if not bad and sha:
-                    self.dl_q.put(('bar', (base + size) / total, '%s: checking sha256 of %s' % (name, os.path.basename(out))))
-                    if self.sha256(out) != sha:
-                        bad = 'sha256 of %s does not match (file kept)' % os.path.basename(out)
-                if bad:
-                    break
-                base += size
+            bad = models.fetch(DOWNLOADS[int(iid)], self.mdir, lambda f, t: self.dl_q.put(('bar', f, t)), lambda: self.dl_stop)
             self.dl_q.put(('row', iid, 'stopped (Download continues it)' if self.dl_stop else 'FAILED: ' + bad if bad else 'ready (sha256 OK)'))
             if self.dl_stop:
                 break
         self.dl_q.put(('done', 'stopped' if self.dl_stop else 'finished'))
-
-    def get(self, url, out, size, progress):
-        part = out + '.part'
-        have = os.path.getsize(part) if os.path.isfile(part) else 0
-        if have < size:
-            req = urllib.request.Request(url, headers={'User-Agent': 'robot-sim-launcher', 'Range': 'bytes=%d-' % have})
-            try:
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    if r.status != 206:
-                        have = 0  # the server sent the whole file
-                    with open(part, 'ab' if have else 'wb') as f:
-                        n, last = have, 0
-                        while not self.dl_stop:
-                            chunk = r.read(1 << 20)
-                            if not chunk:
-                                break
-                            f.write(chunk)
-                            n += len(chunk)
-                            if n - last >= 16 << 20:
-                                progress(n)
-                                last = n
-            except OSError as e:  # URLError, HTTPError and timeouts are OSErrors
-                return str(e)
-            if self.dl_stop:
-                return 'stopped'
-        if os.path.getsize(part) != size:
-            return '%s has %d bytes, expected %d' % (os.path.basename(out), os.path.getsize(part), size)
-        os.replace(part, out)
-        return ''
-
-    def sha256(self, path):
-        h = hashlib.sha256()
-        with open(path, 'rb') as f:
-            for chunk in iter(lambda: f.read(8 << 20), b''):
-                if self.dl_stop:
-                    return 'stopped'
-                h.update(chunk)
-        return h.hexdigest()
 
     def load(self):
         try:
@@ -390,7 +322,7 @@ class App:
             self.say('FAILED: LIBERO-PRO has no changed version of the 90 set; choose another scene set\n')
             return
         if change and not pro_tasks('libero_%s_%s' % (suite, change)):
-            self.say('FAILED: LIBERO-PRO is not set up; run setup-libero-pro-windows.bat once\n')
+            self.say('FAILED: LIBERO-PRO is not installed; use Add packages\n')
             return
         json.dump({'mode': self.mode.get(), 'suite': suite, 'change': change, 'task': task, 'model': name, 'start': start, 'episodes': eps,
                    'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
@@ -398,15 +330,14 @@ class App:
         if self.cpu.get():
             env['VLA_DEVICE'] = 'cpu'  # vla-server: skip the D3D12 GPU, ggml CPU backend only
         if self.phys.get():
-            env['ROBOT_SIM_PHYS'] = '1'  # run-*.ps1: VLA_N_THREADS = cores, affinity = one logical processor per core
+            env['ROBOT_SIM_PHYS'] = '1'  # run_robot.py: VLA_N_THREADS = cores, affinity = one logical processor per core
         if self.mode.get() == 'interactive':
-            ps, args = 'run-interactive.ps1', [suite, task, start, steps, model, arch, replay, after, int(self.record.get())]
+            args = ['interactive', '--max-steps', steps] + (['--record'] if self.record.get() else [])
         else:
-            ps, args = 'run-episode.ps1', [arch, model, task, replay, eps, suite + ('_' + change if change else ''), start, after, ep_steps]
-            env['ROBOT_SIM_VIEWER'] = '1' if self.view.get() else '0'
-        cmd = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, ps)] + [str(a) for a in args]
-        self.say('\n> %s %s\n' % (ps, ' '.join(str(a) for a in args)))
-        self.launch(cmd, env)
+            args = ['episode', '--max-steps', ep_steps, '--episodes', eps] + (['--view'] if self.view.get() else [])
+        args = [str(a) for a in args + ['--suite', suite + ('_' + change if change else ''), '--task', task, '--start', start, '--model', model, '--arch', arch, '--replay', replay, '--after', after]]
+        self.say('\n> run_robot.py %s\n' % ' '.join(args))
+        self.launch([console_python(), '-u', os.path.join(HERE, 'run_robot.py')] + args, env)
 
     def launch(self, cmd, env):
         try:
@@ -455,7 +386,7 @@ class App:
         self.root.after(200, self.pump)
 
     def stop(self):
-        if self.proc and self.proc.poll() is None:  # the whole tree: PowerShell, the server and the simulator
+        if self.proc and self.proc.poll() is None:  # the whole tree: run_robot.py, the server and the simulator
             subprocess.run(['taskkill', '/T', '/F', '/PID', str(self.proc.pid)], capture_output=True, creationflags=NO_WINDOW)
             self.say('[stopped]\n')
 
