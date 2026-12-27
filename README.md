@@ -6,14 +6,35 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.11.0 (Raspberry Pi 5 package: VLABench table tasks, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.10.0: Raspberry Pi 5 package: RoboCasa kitchens. v0.9.1: Raspberry Pi 5 package: LIBERO and LIBERO-PRO, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.9.0: LIBERO-PRO: the LIBERO tasks with one thing changed, see "LIBERO-PRO". v0.8.1: package for the Raspberry Pi 5, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.8.0 zip there. v0.8.0: two more simulators, gym-aloha and Meta-World, see "Other simulators"; played on a Raspberry Pi 5 only, **their Windows setup has not been run on Windows yet**. v0.7.0: new robot server: vla.cpp ed9d038e9, that is v1.0.0 and later fixes, on llama.cpp-directx12 v0.12.0, upstream llama.cpp db5c03862; checked with robot episodes on a Raspberry Pi 5 CPU only, **not tested on Windows or on a GPU**, the last GPU-tested version is v0.6.1; the simulator setup and the scripts are unchanged. Updating from v0.6.x: unpack over it, no new setup. v0.6.2: GR00T N1.6: a converter makes a 252 px copy of the downloaded 224 px model, as its checkpoint was trained; checked on a Raspberry Pi 5 only, **not yet run with a robot episode or on a GPU**; everything else as v0.6.1. Updating from v0.6.1: unpack over it, no new setup. v0.6.1: launcher: Models tab downloads the models from pinned Hugging Face versions, resumes stopped downloads and checks sha256; new model GR00T N1.7, NVIDIA's own LIBERO-10 model, 5/5 on LIBERO-10 task 0 on the MTT S80, about 0.94 s per answer; Replay and Step limit fields; "run the model on the CPU" (reference for the GPU result) and "server on physical CPU cores only" checkboxes; scene sets also show their LIBERO names; GR00T stops with a clear message when its tokenizer files are missing. Updating from v0.6.0: unpack over it, no new setup. v0.6.0: scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; the server of v0.4.0 to v0.6.2 was on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.12.0 (Windows setup program: one .exe with a normal installer window instead of batch and PowerShell files, see "Quick start"; **not yet run on a real Windows PC**. v0.11.0: Raspberry Pi 5 package: VLABench table tasks, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.10.0: Raspberry Pi 5 package: RoboCasa kitchens. v0.9.1: Raspberry Pi 5 package: LIBERO and LIBERO-PRO, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.9.0: LIBERO-PRO: the LIBERO tasks with one thing changed, see "LIBERO-PRO". v0.8.1: package for the Raspberry Pi 5, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.8.0 zip there. v0.8.0: two more simulators, gym-aloha and Meta-World, see "Other simulators"; played on a Raspberry Pi 5 only, **their Windows setup has not been run on Windows yet**. v0.7.0: new robot server: vla.cpp ed9d038e9, that is v1.0.0 and later fixes, on llama.cpp-directx12 v0.12.0, upstream llama.cpp db5c03862; checked with robot episodes on a Raspberry Pi 5 CPU only, **not tested on Windows or on a GPU**, the last GPU-tested version is v0.6.1; the simulator setup and the scripts are unchanged. Updating from v0.6.x: unpack over it, no new setup. v0.6.2: GR00T N1.6: a converter makes a 252 px copy of the downloaded 224 px model, as its checkpoint was trained; checked on a Raspberry Pi 5 only, **not yet run with a robot episode or on a GPU**; everything else as v0.6.1. Updating from v0.6.1: unpack over it, no new setup. v0.6.1: launcher: Models tab downloads the models from pinned Hugging Face versions, resumes stopped downloads and checks sha256; new model GR00T N1.7, NVIDIA's own LIBERO-10 model, 5/5 on LIBERO-10 task 0 on the MTT S80, about 0.94 s per answer; Replay and Step limit fields; "run the model on the CPU" (reference for the GPU result) and "server on physical CPU cores only" checkboxes; scene sets also show their LIBERO names; GR00T stops with a clear message when its tokenizer files are missing. Updating from v0.6.0: unpack over it, no new setup. v0.6.0: scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; the server of v0.4.0 to v0.6.2 was on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
-## Quick start (about 30-45 min, mostly downloads; ~8 GB disk)
+## Quick start (Windows 10/11, 64-bit)
 
-After setup (below), double-click `run-gui.bat`: one window to pick the mode (Interactive or Watch episodes), scene set, task by name,
-model, layout and the other options; Start/Stop; the output appears in the window; "Videos folder" / "Logs folder" open them.
+1. Download `robot-sim-v0.12.0-setup.exe` from the Releases page and start it. It is not signed, so Windows may show "Windows protected your PC": More info, Run anyway. It needs no administrator rights.
+2. Tick what you want. LIBERO and the SmolVLA model are ticked; that is enough for a start (about 30-45 min, mostly downloads).
+
+   | Package | Disk space, about |
+   |---|--:|
+   | LIBERO simulator | 7 GB |
+   | LIBERO-PRO (needs LIBERO) | 0.7 GB |
+   | gym-aloha and Meta-World simulators | 1.4 GB |
+   | robot models, one by one | 0.1-12.6 GB each |
+   | shortcuts: Start menu, desktop | |
+
+3. Choose the disk and the folder (default `C:\robot-sim`; a short path, 60 characters at most). The page shows the space needed and free.
+4. The packages are downloaded and set up in their own window with a progress bar. Cancel keeps the finished parts.
+5. Start robot-sim from the last page, the Start menu or the desktop.
+
+**Add packages ...** in the robot-sim window (or in the Start menu) opens the same list later: add a simulator or a model, or continue after a cancelled or failed download. Logs: `logs\setup-*.log`.
+Uninstall: Windows Settings, Apps, robot-sim. It asks whether to delete the models and videos too. Everything is inside the chosen folder; outside it there are only the shortcuts and the entry in the list of installed apps.
+Without windows: `robot-sim-v0.12.0-setup.exe /S /D=D:\robot-sim` installs the ticked standard packages.
+
+An older version from a zip: install into the same folder; the simulator, models and videos stay, the old `.bat` and `.ps1` files are removed.
+
+## The robot-sim window
+
+Pick the mode (Interactive or Watch episodes), scene set, task by name, model, layout and the other options; Start/Stop; the output appears in the window; "Videos folder" / "Logs folder" open them.
 The **Models** tab downloads the models below: select rows, Download selected. A stopped download continues where it stopped; the big files are checked by sha256.
-It needs nothing new (Python's own tkinter from the setup). The `.bat` files below still work with arguments.
 
 | Model in the launcher | File in `<drive>:\llamacppdx12\models` or `models\` | Notes |
 |---|---|---|
@@ -27,42 +48,23 @@ It needs nothing new (Python's own tkinter from the setup). The `.bat` files bel
 | Octo-small (weak) | `octo-small-libero-f32.gguf` | |
 
 
-1. Download `robot-sim-v0.9.0-win-x64.zip` from the Releases page and unpack it to a folder with no spaces, for example `D:\robot-sim`.
-2. Double-click `setup-libero-windows.bat`. It runs 8 steps, each with its own log in `logs\`, a time limit and a progress bar:
-   - uv, then Python 3.10;
-   - the LIBERO and vla.cpp sources;
-   - the Python packages;
-   - Windows fixes for robosuite;
-   - the LIBERO config;
-   - a render test.
+An episode starts `server\vla-server.exe`, waits for `ready.`, runs the simulator with a progress bar (`[####......] step N/500`), stops the server and prints `RESULT Success rate: ...`. The video and a summary land in `outputs\<time>\`, the logs in `logs\`.
 
-   It ends with `ALL STEPS OK` and writes `setup\render-test.png` (summary in `setup\summary.txt`). A re-run skips the steps that already passed. It changes nothing outside the folder: no PATH, no registry.
-3. Download the SmolVLA LIBERO model (1.1 GB) into `models\` (or in `run-gui.bat`, tab Models):
+- **Episodes** runs that many of the task's 50 stored layouts one after another; **Layout** is the first one (0-49). The same values start from the same layouts.
+- **Replay** is the number of actions used from each predicted 50-action chunk before the server is asked again; 10 is vla.cpp's setting for SmolVLA.
+- **Extra steps after success** (for example 20) are recorded into the video after a success: the arm holds still, the gripper keeps its last command and the scene settles; there are no extra model calls. With 0 the video ends on the step the task counts as done.
 
-   ```
-   curl.exe -L --create-dirs -o models\smolvla-libero.gguf https://huggingface.co/vrfai/smolvla-libero-gguf/resolve/main/smolvla-libero.gguf
-   ```
+vla.cpp has published SmolVLA results only for LIBERO-Object.
 
-   SHA-256: `6fb2d475c98b4c2cef3e27c4eff4e67b483740cbf983fff320a3b8a5e5f74fe8`.
-4. Double-click `run-episode.bat`. It:
-   - starts `server\vla-server.exe` and waits for `ready.`;
-   - runs one LIBERO-Object episode with a progress bar (`[####......] step N/500`);
-   - stops the server;
-   - prints `RESULT - Success rate: ...`.
+The same from a command line in the robot-sim folder (`-h` lists all options; suites `spatial`, `object`, `goal`, `10`, `90`):
 
-   The video and a summary land in `outputs\<time>\`; the logs land in `logs\`.
-
-Arguments: `run-episode.bat [arch] [model file] [task id] [replay] [episodes] [suite] [start] [after]`. The default is `smolvla smolvla-libero.gguf 0 10 1 object 0 0`. Episodes runs that many of the task's initial states one after another. Replay is the number of actions executed from each predicted 50-action chunk before the server is asked again; 10 is vla.cpp's setting for SmolVLA.
-
-Suite picks the LIBERO task suite: `spatial`, `object`, `goal`, `10` (long tasks) or `90`; task id is 0-9 (0-89 for `90`). Every task has 50 stored initial states, and start is the first one used (0-49): `run-episode.bat smolvla smolvla-libero.gguf 3 10 5 goal 20` runs LIBERO-Goal task 3 from initial states 20-24. The same arguments start from the same initial states; change start to see other ones. vla.cpp has published SmolVLA results only for LIBERO-Object.
-
-After is the number of extra simulator steps recorded into the episode video after a success (for example 20): the arm holds still, the gripper keeps its last command and the scene settles; there are no extra model calls. Without it (0) the video ends on the step the task counts as done.
-
-For Octo (`run-episode.bat octo octo-small-libero-f32.gguf 0 4`) the script sets `VLA_OCTO_UNNORM_DATASET` to the suite (`libero_object` by default), which the server needs to pick the right statistics.
+```
+app\.venv\Scripts\python.exe classic-renderer\run_robot.py episode --suite goal --task 3 --episodes 5 --start 20
+```
 
 ## Live 3D view
 
-`run-episode-view.bat` takes the same arguments as `run-episode.bat` and opens a window that follows the simulation:
+Watch episodes with "show the 3D window" ticked (command line: `--view`) opens a window that follows the simulation:
 
 - left drag: rotate; right drag: move; wheel: zoom (Shift: the other drag plane);
 - the front camera and the wrist camera are drawn as small pictures at the bottom right; C switches the big view (free view, front camera, wrist camera);
@@ -72,7 +74,7 @@ It draws the newest state, so it can skip simulator steps, and with a slow model
 
 ## Interactive console
 
-`run-interactive.bat [suite] [task-id] [start] [max-steps] [model file] [arch] [replay] [after] [record]` (default `goal 0 0 300 smolvla-libero.gguf smolvla 10 0 0`; or use `run-gui.bat`) opens the live 3D window with a command line.
+Mode Interactive (command line: `run_robot.py interactive --suite goal --task 0`) opens the live 3D window with a command line.
 The robot waits; you type an instruction and it runs it. The scene is not reset between commands, so you can chain them
 (for example "open the middle drawer of the cabinet", then "put the bowl on the plate").
 
@@ -100,14 +102,14 @@ runs until the step limit or until you stop it; how well it works depends on how
 LIBERO-Goal (default) has 10 different commands in one kitchen. Commands can also be typed into the console window
 (`/pause`, `/resume`, `/stop`, `/reset`, `/scene`, `/layout`, `/auto`, `/quit`). Logs: `logs\interactive-*.log`, `logs\viewer-*.log`.
 
-Extra steps after success (`after`): after a DONE the arm holds still for that many steps and the scene settles. Record (`record` 1, launcher checkbox): one mp4 per command in `outputs\interactive-<time>\<NN>-<scene>\`, only the robot's steps and the extra steps, front + wrist camera (what the model sees), written when the robot stops. The launcher's Stop button kills everything, so stop the robot (S) first.
+Extra steps after success (`after`): after a DONE the arm holds still for that many steps and the scene settles. Record (checkbox, `--record`): one mp4 per command in `outputs\interactive-<time>\<NN>-<scene>\`, only the robot's steps and the extra steps, front + wrist camera (what the model sees), written when the robot stops. The launcher's Stop button kills everything, so stop the robot (S) first.
 
 ## LIBERO-PRO: does the robot understand its task?
 
 [LIBERO-PRO](https://github.com/Zxy-MLlab/LIBERO-PRO) (MIT, task files CC BY 4.0) is LIBERO with one thing changed: the instruction is reworded, the objects look different, their positions are swapped, or the task is another one. It shows whether a model understood the task or only learned the scene by heart. Same simulator and same models as LIBERO.
 
-1. After `setup-libero-windows.bat`, run `setup-libero-pro-windows.bat` once (0.35 GB download, 0.65 GB on disk).
-2. `run-gui.bat`, Watch episodes: choose the change in the field **Change (LIBERO-PRO)**. Without the launcher: add `_lan`, `_object`, `_swap` or `_task` to the suite, for example `run-episode.bat smolvla smolvla-libero.gguf 0 10 5 object_swap`.
+1. Install the package LIBERO-PRO with "Add packages ..." (0.35 GB download, 0.7 GB on disk).
+2. Watch episodes: choose the change in the field **Change (LIBERO-PRO)**. Command line: add `_lan`, `_object`, `_swap` or `_task` to the suite, for example `--suite object_swap`.
 
 The interactive console and the 90 set have no LIBERO-PRO version.
 
@@ -117,8 +119,8 @@ First look with SmolVLA on a Raspberry Pi 5, "alphabet soup into the basket" (LI
 
 They have their own small setup and do not need LIBERO.
 
-1. Double-click `setup-simulators-windows.bat` once (about 1.3 GB of disk space with the download cache; Python 3.12 in `simulators\.venv`; log `logs\setup-simulators.log`). It ends with `ALL OK`.
-2. `run-gui.bat`, tab **Models**: download the model of the simulator you want.
+1. Install the package "gym-aloha and Meta-World" with "Add packages ..." (1.4 GB on disk; Python 3.12 in `simulators\.venv`).
+2. Tab **Models** (or the same list): download the model of the simulator you want.
 3. Tab **Other simulators**: simulator, task, number of episodes, layout, 3D window; Start.
 
 | Simulator | Robot | Model | Tasks |
@@ -160,10 +162,6 @@ Results on a Raspberry Pi 5: flower into the vase 1 of 2 (175 steps; the second 
 
 Every episode is saved as a video in `outputs/`. The Meta-World model starts every answer from new random noise, so the same layout can succeed once and fail the next time; use `--episodes` for a success rate. Another ARM computer: build the server for it with `bash pi/build.sh`. `pi/llama.cpp-arm-f16.patch` makes models with 16-bit weights about 2x faster on ARM processors with fp16; without it llama.cpp multiplies them row by row since its change #31854.
 
-## Disk space
-
-After setup has finished, the `uv-cache` folder (downloaded packages) can be deleted; running episodes does not use it. Running setup again would download the packages again.
-
 ## Results so far
 
 | Date | GPU | Model | Task | Replay | Steps | ms per step (server + client) | Success |
@@ -181,7 +179,7 @@ vla.cpp's reference for SmolVLA on LIBERO-Object is 179/200 = 89.5 % at replay 1
 
 "ms per step" is the client's average time to get an action per simulator step. At replay 10 only every tenth step asks the server.
 
-The S80 rows used the release's server, DLLs and client, started by a remote test runner, not by `run-episode.bat`. vla.cpp's own rates (200 episodes) are 100 % for TurboVLA and 8 % for Octo-Small.
+The S80 rows used the release's server, DLLs and client, started by a remote test runner, not by the launcher. vla.cpp's own rates (200 episodes) are 100 % for TurboVLA and 8 % for Octo-Small.
 
 ## Build the server yourself (Linux cross-build)
 
@@ -196,26 +194,32 @@ What the script does:
 2. Fetches [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12) at tag v0.12.0 and vla.cpp at commit ed9d038e9, then applies the vla.cpp patch in `build/`.
 3. Builds `work/out/vla-server.exe`.
 
-The exe uses the ggml DLLs of the llama.cpp-directx12 v0.12.0 release. Put it in `server\` of the unpacked robot-sim release zip, which holds those DLLs.
+The exe uses the ggml DLLs of the llama.cpp-directx12 v0.12.0 release. Put it in `server\` of the installed robot-sim folder, which holds those DLLs.
+
+## Build the setup program
+
+`python3 installer/build.py VERSION COMMIT SERVER_DIR uv.exe OUT.exe` (Linux, `sudo apt install nsis`). SERVER_DIR is the `server` folder with the exe and DLLs; `uv.exe` 0.13.7 comes from the uv releases.
 
 ## Files
 
-The main folder holds only the runners (`.bat`). The classic MuJoCo renderer and its scripts sit in `classic-renderer\`; a future renderer with advanced shaders gets its own folder next to it and shares `server\`, `setup\`, the Python environment, LIBERO and `models\`.
+The classic MuJoCo renderer and its scripts sit in `classic-renderer\`; a future renderer with advanced shaders gets its own folder next to it and shares `server\`, `setup\`, the Python environment, LIBERO and `models\`.
 
 | File | What |
 |---|---|
-| `setup-libero-windows.bat`, `setup\setup-libero-windows.ps1` | installs the simulator inside this folder |
-| `setup-libero-pro-windows.bat`, `setup\setup_libero_pro.py`, `classic-renderer\libero_pro.py` | LIBERO-PRO: setup and the changed task sets |
-| `run-episode.bat`, `classic-renderer\run-episode.ps1` | closed-loop episodes: server + client + result |
+| `installer/` | the Windows setup program: NSIS script and build script |
+| `setup\install.py` | downloads and sets up the packages; the window behind "Add packages ..." |
+| `setup\setup_libero_pro.py`, `classic-renderer\libero_pro.py` | LIBERO-PRO: setup and the changed task sets |
+| `classic-renderer\run_robot.py` | starts server and client, shows progress and result (episodes and interactive) |
+| `classic-renderer\models.py` | list and download of the robot models |
 | `classic-renderer\run_client.py` | starts vla.cpp's LIBERO client with the shipped `vla_pb2.py` (no protoc needed on Windows); prints a progress line every 10 steps |
-| `run-episode-view.bat`, `classic-renderer\live_view.py`, `classic-renderer\viewer.py` | the live 3D view |
-| `run-gui.bat`, `classic-renderer\launcher.pyw` | the launcher window (tkinter); remembers the last choices in `classic-renderer\launcher-settings.json` |
-| `run-interactive.bat`, `classic-renderer\run-interactive.ps1`, `classic-renderer\interactive.py` | the interactive console (uses `viewer.py`) |
+| `classic-renderer\live_view.py`, `classic-renderer\viewer.py` | the live 3D view |
+| `classic-renderer\launcher.pyw` | the launcher window (tkinter); remembers the last choices in `classic-renderer\launcher-settings.json` |
+| `classic-renderer\interactive.py` | the interactive console (uses `viewer.py`) |
 | `setup\vla_pb2.py` | message format, generated by protoc 3.21.12 from vla.cpp `src/serving/vla.proto` |
-| `setup\render_test.py` | setup step 8: renders one LIBERO scene to `render-test.png` |
+| `setup\render_test.py` | last LIBERO setup step: renders one LIBERO scene to `render-test.png` |
 | `pi/` | Raspberry Pi 5: `install.sh`, `run.sh`, `build.sh`, llama.cpp patch |
 | `build/` | cross-build script and vla.cpp patch |
-| `server/` | `vla-server.exe`, the ggml DLLs, `dxcompiler.dll`, `dxil.dll`, shader cache (from the release zip) |
+| `server/` | `vla-server.exe`, the ggml DLLs, `dxcompiler.dll`, `dxil.dll`, shader cache (installed by the setup program) |
 | `licenses/`, `THIRD-PARTY-NOTICES.md` | licences of the bundled components |
 
 ## Licence

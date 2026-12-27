@@ -88,4 +88,4 @@ def picture():
     print('test picture:', out, '- instruction:', text)
 
 
-source(); tasks(); config(); picture(); print('ALL OK - LIBERO-PRO is ready: run-gui.bat, Watch episodes, field "Change".')
+source(); tasks(); config(); picture(); print('ALL OK - LIBERO-PRO is ready: launcher, Watch episodes, field "Change".')

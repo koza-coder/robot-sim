@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(root, 'setup'))
 import vla_pb2  # noqa: F401  (vla_cpp_client._load_pb returns this module from sys.modules)
 ev = os.path.join(root, "vla-eval", "eval")
 sys.path.insert(0, ev)
-# progress: one flushed "PROGRESS step N" line every 10 env steps (run-episode.ps1 draws its bar from it)
+# progress: one flushed "PROGRESS step N" line every 10 env steps (run_robot.py draws its bar from it)
 from client.vla_cpp_client import VlaCppClient
 if os.environ.get('ROBOT_SIM_PRO') == '1':  # LIBERO-PRO's changed sets
     import libero_pro
@@ -25,9 +25,9 @@ def _reset(self):
     _n[0] = 0
     return _rs(self)
 VlaCppClient.get_action, VlaCppClient.reset = _get_action, _reset
-# first initial state (run-episode.ps1 "start" argument): the LIBERO env takes episode_index, the client has no option for it
+# first initial state (run_robot.py "start" argument): the LIBERO env takes episode_index, the client has no option for it
 _start = int(os.environ.get("ROBOT_SIM_START", "0") or 0)
-# step limit per episode (run-episode.ps1 "max-steps" argument; 0 = vla.cpp's 500). NVIDIA's own GR00T LIBERO eval uses 720.
+# step limit per episode (run_robot.py "max-steps" argument; 0 = vla.cpp's 500). NVIDIA's own GR00T LIBERO eval uses 720.
 _maxs = int(os.environ.get("ROBOT_SIM_MAX_STEPS", "0") or 0)
 if _start or _maxs:
     import gymnasium as gym
@@ -41,7 +41,7 @@ if _start or _maxs:
         print(f"initial states from {env.unwrapped.init_state_id}", flush=True)
         return env
     gym.make = _make_start
-# after a success, N more steps in the video (run-episode.ps1 "after" argument): arm holds still, gripper keeps its last command,
+# after a success, N more steps in the video (run_robot.py "after" argument): arm holds still, gripper keeps its last command,
 # the scene settles; no model calls. The env would otherwise close the video on the success step.
 _after = int(os.environ.get("ROBOT_SIM_AFTER", "0") or 0)
 if _after > 0:
