@@ -1,7 +1,7 @@
 #!/bin/bash
 # build-windows.sh: cross-builds server/vla-server.exe (Windows x64) on Debian Linux. The exe uses the ggml DLLs of the
 # llama.cpp-directx12 release zip (ggml.dll, ggml-base.dll, ggml-d3d12.dll, cpu\ggml-cpu-*.dll), which the robot-sim release zip ships in server\.
-# Sources: koza-coder/llama.cpp-directx12 tag v0.12.0 (commit d5809a4a9), vla.cpp ed9d038e9 (v1.0.0 + 20 days) + vla.cpp-ed9d038e9-dx12.patch + edit_zmq.py
+# Sources: koza-coder/llama.cpp-directx12 tag v0.13.0 (commit 7954ebdfe), vla.cpp ed9d038e9 (v1.0.0 + 20 days) + vla.cpp-ed9d038e9-dx12.patch + edit_zmq.py
 #          (static libzmq), stb_image.h (public domain, from the v0.8.1 tag: newer tags no longer ship vendor/stb), protobuf 3.21.12, libzmq 4.3.5, cppzmq 4.10.0 (pinned by SHA-256).
 # Needs:   apt install g++-mingw-w64-x86-64-posix g++ cmake ninja-build git curl python3
 # Usage:   bash build/build-windows.sh [WORK_DIR]      (default ./work)  ->  WORK_DIR/out/vla-server.exe
@@ -15,7 +15,7 @@ co() { [ -d "$W/src/$1" ] || { git init -q "$W/src/$1"; git -C "$W/src/$1" fetch
 
 # 1 sources at pinned commits + patches
 L=$W/src/llama.cpp; V=$W/src/vla.cpp
-co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git d5809a4a9849894066e1a1f5b8655c5013581686
+co llama.cpp https://github.com/koza-coder/llama.cpp-directx12.git 7954ebdfe91f200dee121e48e3d6fd1173defaeb
 TC=$L/cmake/x86_64-w64-mingw32.cmake
 if [ ! -f $V/.patched ]; then co vla.cpp https://github.com/VinRobotics/vla.cpp.git ed9d038e9d27c08ba2c6881085c68c931b8ec4ff
   git -C $V apply $S/vla.cpp-ed9d038e9-dx12.patch; python3 $S/edit_zmq.py $V $P
