@@ -131,7 +131,7 @@ def main():
             fail('tokenizer files missing in %s: launcher, tab Models, select the model, Download selected (fetches only the missing files)' % folder)
         extra = ['--tokenizer', folder, '--stats-json', J(folder, 'dataset_statistics.json')]
     limit = a.max_steps or (300 if inter else 500)  # 500 = vla.cpp's LIBERO limit; NVIDIA's own GR00T evaluation uses 720
-    say('model %s, libero_%s task %d, layout %d, replay %d, step limit %d, model on the %s' % (model, suite, a.task, a.start, a.replay, limit, 'CPU' if E.get('VLA_DEVICE') == 'cpu' else 'GPU'))
+    say('model %s, libero_%s task %d, layout %d, replay %d, noise steps %s, step limit %d, model on the %s' % (model, suite, a.task, a.start, a.replay, E.get('VLA_NUM_STEPS') or 'model default', limit, 'CPU' if E.get('VLA_DEVICE') == 'cpu' else 'GPU'))
     E.update(LIBERO_CONFIG_PATH=J(ROOT, 'libero-pro-config' if pro else 'libero-config'), ROBOT_SIM_PRO='1' if pro else '0', MUJOCO_GL='wgl' if WIN else 'egl', PYTHONUTF8='1', PYTHONUNBUFFERED='1',
              ROBOT_SIM_START=str(a.start), ROBOT_SIM_AFTER=str(a.after), ROBOT_SIM_MAX_STEPS=str(a.max_steps))
     if a.view:
