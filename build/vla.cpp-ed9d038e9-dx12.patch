@@ -324,8 +324,458 @@ index 9375d25..b7df88d 100644
      std::printf("vla(bitvla): ggml backend = CPU (%d threads) - CUDA LM module activates below if available\n", m->n_threads);
  
      ggml_init_params wp = {  (size_t) 32*1024*1024,  nullptr,  true };
+diff --git a/src/models/evo1.cpp b/src/models/evo1.cpp
+index 1d4abd9..d564f7b 100644
+--- a/src/models/evo1.cpp
++++ b/src/models/evo1.cpp
+@@ -31,6 +31,7 @@
+ #include "modules/preprocess.h"
+ #include "sycl/vla_sycl_ops.h"
+ #include "env_flag.h"
++#include "layers/attn.h"
+ #include "layers/fused_ew.h"
+ #include "modules/encoder.h"
+ #include "modules/fused_lm.h"
+@@ -76,6 +77,7 @@ struct Evo1ModelArch : public ModelArchBase {
+     int                   n_threads   = default_cpu_threads();
+     ggml_context *        ctx_weights = nullptr;
+     scratch_ctx           vision_scratch;
++    std::vector<float>    black_emb;       // vision output of an all-black view, kept between requests
+ 
+     struct MainKey {
+         int64_t seq=-1, nsteps=-1; bool rtc=false;
+@@ -251,6 +253,11 @@ ggml_tensor * evo1_flash_attn(ggml_context * C, ggml_tensor * q, ggml_tensor * k
+     return ggml_reshape_2d(C, o, hidden, N);
+ }
+ 
++// out * ls; ls is null once it is folded into the weights (VLA_EVO1_FOLD_LS=1)
++static ggml_tensor * layer_scaled(ggml_context * C, ggml_tensor * out, ggml_tensor * ls) {
++    return ls ? ggml_mul(C, out, ls) : out;
++}
++
+ ggml_tensor * build_internvit_layer(ggml_context * C, const Evo1ModelArch & m, const ViTLayerW & w,
+                                     ggml_tensor * x, int64_t N) {
+     const int64_t H = m.vit_hidden, n_heads = m.vit_heads, hd = H/n_heads;
+@@ -284,15 +291,33 @@ ggml_tensor * build_internvit_layer(ggml_context * C, const Evo1ModelArch & m, c
+         };
+         att = evo1_flash_attn(C, heads_view(0), heads_view(1), heads_view(2), scale, H, N);
+         ggml_tensor * attn_out = ggml_add(C, mm_act(C, w.Wproj, as_type(C, att, at), at), w.bproj);
+-        ggml_tensor * x1 = ggml_add(C, x, ggml_mul(C, attn_out, w.ls1));
++        ggml_tensor * x1 = ggml_add(C, x, layer_scaled(C, attn_out, w.ls1));
+         ggml_tensor * x_n2 = ggml_add(C, ggml_mul(C, ggml_norm(C, x1, m.vit_ln_eps), w.n2w), w.n2b);
+         ggml_tensor * ff = ggml_add(C, mm_act(C, w.Wfc1, x_n2, at), w.bfc1);
+         ff = ggml_gelu_erf(C, ff);
+         ff = ggml_add(C, mm_act(C, w.Wfc2, ff, at), w.bfc2);
+-        return ggml_add(C, x1, ggml_mul(C, ff, w.ls2));
++        return ggml_add(C, x1, layer_scaled(C, ff, w.ls2));
+     }
+     // one cast of the packed QKV rather than three of its slices
+     qkv = as_type(C, qkv, GGML_TYPE_F32);
++    if (env_flag("VLA_WORK_ONCE", true) && !vla::flash_attn_enabled()) {
++        static const int said = std::printf("vla(evo1): picture part: one copy per head tensor\n"); (void) said;
++        // Heads straight out of the packed plane: one copy each instead of two.
++        auto part = [&](int which) {
++            const size_t es = ggml_element_size(qkv);
++            return ggml_view_3d(C, qkv, hd, n_heads, N, hd * es, qkv->nb[1], (size_t) which * H * es);
++        };
++        // the score product takes rows of any stride: VLA_VIT_QK_VIEWS=1 leaves out these two copies
++        const bool qk_views = env_flag("VLA_VIT_QK_VIEWS");
++        ggml_tensor * Q = ggml_permute(C, part(0), 0, 2, 1, 3);
++        ggml_tensor * K = ggml_permute(C, part(1), 0, 2, 1, 3);
++        if (!qk_views) {
++            Q = ggml_cont(C, Q);
++            K = ggml_cont(C, K);
++        }
++        ggml_tensor * V = ggml_cont(C, ggml_permute(C, part(2), 1, 2, 0, 3));
++        att = attention(C, Q, K, V, nullptr, scale, H, N);
++    } else {
+     ggml_tensor * q = ggml_cont(C, ggml_view_2d(C, qkv, H, N, qkv->nb[1], 0*H * ggml_element_size(qkv)));
+     ggml_tensor * k = ggml_cont(C, ggml_view_2d(C, qkv, H, N, qkv->nb[1], 1*H * ggml_element_size(qkv)));
+     ggml_tensor * v = ggml_cont(C, ggml_view_2d(C, qkv, H, N, qkv->nb[1], 2*H * ggml_element_size(qkv)));
+@@ -308,13 +333,14 @@ ggml_tensor * build_internvit_layer(ggml_context * C, const Evo1ModelArch & m, c
+         ggml_tensor * kqv = ggml_mul_mat(C, V, aw);
+         att = ggml_reshape_2d(C, ggml_cont(C, ggml_permute(C, kqv, 0, 2, 1, 3)), H, N);
+     }
++    }
+     ggml_tensor * attn_out = ggml_add(C, mm_act(C, w.Wproj, as_type(C, att, at), at), w.bproj);
+-    ggml_tensor * x1 = ggml_add(C, x, ggml_mul(C, attn_out, w.ls1));
++    ggml_tensor * x1 = ggml_add(C, x, layer_scaled(C, attn_out, w.ls1));
+     ggml_tensor * x_n2 = ggml_add(C, ggml_mul(C, ggml_norm(C, x1, m.vit_ln_eps), w.n2w), w.n2b);
+     ggml_tensor * ff = ggml_add(C, mm_act(C, w.Wfc1, x_n2, at), w.bfc1);
+     ff = ggml_gelu_erf(C, ff);
+     ff = ggml_add(C, mm_act(C, w.Wfc2, ff, at), w.bfc2);
+-    return ggml_add(C, x1, ggml_mul(C, ff, w.ls2));
++    return ggml_add(C, x1, layer_scaled(C, ff, w.ls2));
+ }
+ 
+ ggml_tensor * build_internvit_view(ggml_context * C, const Evo1ModelArch & m, ggml_tensor * pixels) {
+@@ -375,6 +401,55 @@ ggml_tensor * build_internvit_views_fused(ggml_context * C, const Evo1ModelArch
+     return fused_linear(C, m.mm_W2, hh, m.mm_b2, nullptr, GGML_TYPE_F32, 0);
+ }
+ 
++// build_internvit_view for nv pictures in one pass of plain ggml ops: pixels
++// [W, H, 3, nv] -> [lm_hidden, tokens * nv]. The rows of all pictures go through
++// every GEMM and norm together, the attention takes a batch of nv.
++ggml_tensor * build_internvit_views(ggml_context * C, const Evo1ModelArch & m, ggml_tensor * pixels) {
++    const int64_t H = m.vit_hidden, grid = m.image_size/m.patch_size, n_patches = grid * grid, N = n_patches+1;
++    const int64_t shuf_c = H*4, sgrid = grid/2, nv = pixels->ne[3], heads = m.vit_heads, hd = H/heads;
++    const ggml_type at = m.act_type;
++    const float scale = 1.0f/std::sqrt((float) hd);
++
++    ggml_tensor * conv = ggml_conv_2d(C, m.vit_patch_w, pixels, (int) m.patch_size, (int) m.patch_size, 0, 0, 1, 1);
++    ggml_tensor * patches = ggml_add(C, ggml_cont(C, ggml_permute(C, ggml_reshape_3d(C, conv, n_patches, H, nv), 1, 0, 2, 3)), m.vit_patch_b);
++    ggml_tensor * cls = ggml_repeat_4d(C, ggml_reshape_2d(C, m.vit_cls, H, 1), H, 1, nv, 1);
++    ggml_tensor * emb = ggml_add(C, ggml_concat(C, cls, patches, 1), m.vit_pos);
++    ggml_tensor * x = as_type(C, ggml_reshape_2d(C, emb, H, N * nv), at);
++
++    for (const ViTLayerW & w : m.vit) {
++        ggml_tensor * x_n1 = ggml_add(C, ggml_mul(C, ggml_norm(C, x, m.vit_ln_eps), w.n1w), w.n1b);
++        ggml_tensor * qkv  = as_type(C, ggml_add(C, mm_act(C, w.Wqkv, x_n1, at), w.bqkv), GGML_TYPE_F32);
++        auto part = [&](int64_t i) {
++            const size_t es = ggml_element_size(qkv);
++            return ggml_view_4d(C, qkv, hd, heads, N, nv, hd * es, qkv->nb[1], N * qkv->nb[1], i * H * es);
++        };
++        // the score product takes rows of any stride: VLA_VIT_QK_VIEWS=1 leaves out these two copies
++        const bool qk_views = env_flag("VLA_VIT_QK_VIEWS");
++        ggml_tensor * Q = ggml_permute(C, part(0), 0, 2, 1, 3);
++        ggml_tensor * K = ggml_permute(C, part(1), 0, 2, 1, 3);
++        if (!qk_views) {
++            Q = ggml_cont(C, Q);
++            K = ggml_cont(C, K);
++        }
++        ggml_tensor * V = ggml_cont(C, ggml_permute(C, part(2), 1, 2, 0, 3));
++        ggml_tensor * att = ggml_reshape_2d(C, attention(C, Q, K, V, nullptr, scale, H, N, nv), H, N * nv);
++        ggml_tensor * out = ggml_add(C, mm_act(C, w.Wproj, as_type(C, att, at), at), w.bproj);
++        ggml_tensor * x1  = ggml_add(C, x, layer_scaled(C, out, w.ls1));
++        ggml_tensor * x_n2 = ggml_add(C, ggml_mul(C, ggml_norm(C, x1, m.vit_ln_eps), w.n2w), w.n2b);
++        ggml_tensor * ff = ggml_gelu_erf(C, ggml_add(C, mm_act(C, w.Wfc1, x_n2, at), w.bfc1));
++        ff = ggml_add(C, mm_act(C, w.Wfc2, ff, at), w.bfc2);
++        x = ggml_add(C, x1, layer_scaled(C, ff, w.ls2));
++    }
++
++    ggml_tensor * pnc = ggml_cont(C, ggml_view_3d(C, x, H, n_patches, nv, x->nb[1], N * x->nb[1], x->nb[1]));
++    ggml_tensor * s2 = ggml_cont(C, ggml_permute(C, ggml_reshape_4d(C, pnc, 2*H, sgrid, grid, nv), 0, 2, 1, 3));
++    ggml_tensor * s4 = ggml_cont(C, ggml_permute(C, ggml_reshape_4d(C, s2, shuf_c, sgrid, sgrid, nv), 0, 2, 1, 3));
++    ggml_tensor * shuf = ggml_reshape_2d(C, s4, shuf_c, sgrid * sgrid * nv);
++    ggml_tensor * x_ln = ggml_add(C, ggml_mul(C, ggml_norm(C, shuf, m.proj_ln_eps), m.mm_ln_w), m.mm_ln_b);
++    ggml_tensor * hh = ggml_gelu_erf(C, ggml_add(C, mm_act(C, m.mm_W1, x_ln, at), m.mm_b1));
++    return as_type(C, ggml_add(C, mm_act(C, m.mm_W2, hh, at), m.mm_b2), GGML_TYPE_F32);
++}
++
+ ggml_tensor * inproj_split_w(ggml_context * C, ggml_tensor * Win, int64_t E, int64_t k) {
+     return ggml_view_2d(C, Win, Win->ne[0], E, Win->nb[1], (size_t) k * E * Win->nb[1]);
+ }
+@@ -636,6 +711,15 @@ std::unique_ptr<ModelArchBase> evo1_create(const std::string& mmproj_path,
+     if (!L.upload(m->backend, &m->weight_buf))
+         return nullptr;
+ 
++    if (!m->fused && !m->fused_vit && m->have_vision && env_flag("VLA_EVO1_FOLD_LS", true)) {
++        int n = 0;
++        for (ViTLayerW & v : m->vit) {
++            if (fold_layer_scale(v.Wproj, v.bproj, v.ls1)) { v.ls1 = nullptr; ++n; }
++            if (fold_layer_scale(v.Wfc2, v.bfc2, v.ls2))   { v.ls2 = nullptr; ++n; }
++        }
++        std::printf("vla(evo1): layer scale folded into %d of %d weights\n", n, 2 * (int) m->vit.size());
++    }
++
+     if (m->fused && m->have_vision) {
+         EncStack & e = m->vit_enc;
+         e.cfg = {m->vit_hidden, m->vit_heads, m->vit_hidden/m->vit_heads, m->vit_ln_eps, true};
+@@ -696,7 +780,30 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+             return {};
+         }
+         n_views = in.n_images;
+-
++        img_emb_host.assign((size_t) n_views * num_image_token * lm_hidden, 0.0f);
++        const size_t view_len = (size_t) num_image_token * lm_hidden;
++
++        // An unused camera slot is sent as an all-black picture. Its vision
++        // output never changes, so it is computed once and then copied.
++        // VLA_EVO1_NO_BLACK_CACHE=1 computes it for every request.
++        const bool keep_black = !env_flag("VLA_EVO1_NO_BLACK_CACHE");
++        std::vector<int64_t> enc; // the views the vision tower has to run
++        int64_t black_view = -1;
++        for (int64_t v=0; v<n_views; ++v) {
++            const auto & im = in.images[v];
++            const uint8_t * px = (const uint8_t *) im.data;
++            const size_t n = (size_t) im.w * im.h * 3;
++            const bool black = keep_black && im.format == PixelFormat::U8 && px && n > 0 && px[0] == 0 && std::memcmp(px, px+1, n-1) == 0;
++            if (black && !black_emb.empty()) {
++                std::memcpy(img_emb_host.data()+v * view_len, black_emb.data(), view_len * sizeof(float));
++                continue;
++            }
++            if (black)
++                black_view = v;
++            enc.push_back(v);
++        }
++        const int64_t n_enc = (int64_t) enc.size();
++        if (n_enc > 0) {
+         // All views go into ONE graph, one compute, instead of a graph_compute
+         // (plus its host round-trip and implicit device sync) per view. The
+         // reference does the same thing: InternVL3's _preprocess_images
+@@ -706,17 +813,21 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+         //
+         // The branches are independent, so the arithmetic per view is unchanged
+         // - only the submission pattern differs.
+-        ggml_context * VC = vision_scratch.reset((size_t) 32*1024*1024*(size_t) std::max<int64_t>(n_views, 1));
++        ggml_context * VC = vision_scratch.reset((size_t) 32*1024*1024*(size_t) std::max<int64_t>(n_enc, 1));
+         if (!VC) { std::fprintf(stderr, "vla(evo1): ggml_init(vision ctx) failed\n"); return {}; }
+-        std::vector<ggml_tensor *> t_px((size_t) n_views), t_ie((size_t) n_views);
+-        if (fused) {
++        std::vector<ggml_tensor *> t_px((size_t) n_enc), t_ie((size_t) n_enc);
++        const bool batch = !fused && !fused_vit && !vla::flash_attn_enabled() && env_flag("VLA_EVO1_VIT_BATCH", true);
++        const bool one_pass = fused || batch;
++        static const int said = std::printf("vla(evo1): picture part: %s\n", one_pass ? "all pictures in one pass" : "one pass per picture");
++        (void) said;
++        if (one_pass) {
+             // One [448, 448, 3, nv] input and one [lm_hidden, 256 * nv] output;
+             // t_px / t_ie below are their per-view views.
+-            ggml_tensor * px = ggml_new_tensor_4d(VC, GGML_TYPE_F32, image_size, image_size, 3, n_views);
++            ggml_tensor * px = ggml_new_tensor_4d(VC, GGML_TYPE_F32, image_size, image_size, 3, n_enc);
+             ggml_set_input(px);
+-            ggml_tensor * ie = build_internvit_views_fused(VC, *this, px);
++            ggml_tensor * ie = batch ? build_internvit_views(VC, *this, px) : build_internvit_views_fused(VC, *this, px);
+             ggml_set_output(ie);
+-            for (int64_t v=0; v<n_views; ++v) {
++            for (int64_t v=0; v<n_enc; ++v) {
+                 t_px[v] = ggml_view_3d(VC, px, image_size, image_size, 3, px->nb[1], px->nb[2], (size_t) v * px->nb[3]);
+                 t_ie[v] = ggml_view_2d(VC, ie, lm_hidden, num_image_token, ie->nb[1],
+                                        (size_t) (v * num_image_token) * ie->nb[1]);
+@@ -724,40 +835,44 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+             t_ie.assign(1, ie);  // the graph's one output, read back whole below
+             t_px.assign(1, px);
+         } else
+-        for (int64_t v=0; v<n_views; ++v) {
++        for (int64_t v=0; v<n_enc; ++v) {
+             t_px[v] = ggml_new_tensor_3d(VC, GGML_TYPE_F32, image_size, image_size, 3);
+             ggml_set_input(t_px[v]);
+             t_ie[v] = build_internvit_view(VC, *this, t_px[v]);
+             ggml_set_output(t_ie[v]);
+         }
+-        ggml_cgraph * vg = ggml_new_graph_custom(VC,  (size_t) 8192*std::max<int64_t>(n_views, 1),  false);
++        ggml_cgraph * vg = ggml_new_graph_custom(VC,  (size_t) 8192*std::max<int64_t>(n_enc, 1),  false);
+         for (ggml_tensor * t : t_ie)
+             ggml_build_forward_expand(vg, t);
+         if (!vision_scratch.alloc(backend, vg)) {
+             std::fprintf(stderr, "vla(evo1): vision ggml_gallocr_alloc_graph failed\n");
+             return {};
+         }
+-        img_emb_host.assign((size_t) n_views * num_image_token * lm_hidden, 0.0f);
+         static const float MEAN[3] = {0.485f, 0.456f, 0.406f}, STD[3] = {0.229f, 0.224f, 0.225f};
+         std::vector<float> chw;
+         const auto tv0 = std::chrono::steady_clock::now();
+-        for (int64_t v=0; v<n_views; ++v) {
+-            if (!preprocess_image_chw("evo1", in.images[v], image_size, MEAN, STD, chw)) { return {}; }
++        for (int64_t v=0; v<n_enc; ++v) {
++            if (!preprocess_image_chw("evo1", in.images[enc[v]], image_size, MEAN, STD, chw)) { return {}; }
+             // fused: views are consecutive planes of the one input
+-            ggml_tensor * dst = fused ? t_px[0] : t_px[v];
+-            const size_t  off = fused ? (size_t) v * dst->nb[3] : 0;
++            ggml_tensor * dst = one_pass ? t_px[0] : t_px[v];
++            const size_t  off = one_pass ? (size_t) v * dst->nb[3] : 0;
+             ggml_backend_tensor_set(dst, chw.data(), off, chw.size() * sizeof(float));
+         }
+         graph_unique_names(vg);
+         if (ggml_backend_graph_compute(backend, vg) != GGML_STATUS_SUCCESS) {
+-            std::fprintf(stderr, "vla(evo1): vision graph compute failed (%lld views)\n", (long long) n_views);
++            std::fprintf(stderr, "vla(evo1): vision graph compute failed (%lld views)\n", (long long) n_enc);
+             return {};
+         }
++        std::vector<float> enc_emb((size_t) n_enc * view_len);
+         for (size_t v=0; v<t_ie.size(); ++v) {
+-            ggml_backend_tensor_get(t_ie[v], img_emb_host.data()+v * num_image_token * lm_hidden,
+-                                    0, ggml_nbytes(t_ie[v]));
++            ggml_backend_tensor_get(t_ie[v], enc_emb.data()+v * view_len, 0, ggml_nbytes(t_ie[v]));
+         }
++        for (int64_t v=0; v<n_enc; ++v)
++            std::memcpy(img_emb_host.data()+enc[v] * view_len, enc_emb.data()+v * view_len, view_len * sizeof(float));
++        if (black_view >= 0)
++            black_emb.assign(img_emb_host.data()+black_view * view_len, img_emb_host.data()+(black_view+1) * view_len);
+         stats.ms_vision = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now()-tv0).count();
++        }
+         img_emb_ptr = img_emb_host.data();
+     } else {
+         std::fprintf(stderr, "vla(evo1): no images and no precomputed_img_emb in the request\n");
+@@ -797,8 +912,12 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+         return {};
+     }
+     const int32_t pad_id = (int32_t) pad_token_id;
+-    input_ids.resize(max_text_length, pad_id);
+-    const int64_t SEQ = max_text_length;
++    // The filler behind the text gets no attention output (t_qmask) and so holds
++    // the same value at every position of every layer: with VLA_EVO1_ONE_FILLER=1
++    // the text part computes one and the action part gets max_text_length rows again.
++    const bool one_filler = env_flag("VLA_EVO1_ONE_FILLER", true) && !(in.attention_mask && in.attention_mask_n > 0) && n_real+1 < max_text_length;
++    const int64_t SEQ = one_filler ? n_real+1 : max_text_length;
++    input_ids.resize(SEQ, pad_id);
+ 
+     std::vector<float> inputs_embeds((size_t) SEQ * lm_hidden);
+     {
+@@ -884,7 +1003,7 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+                                          [&](ggml_context * C, MainIO & gio) -> ggml_cgraph * {
+     const int64_t E = embed_dim, hd_dit = E/dit_heads;
+     const float   scale_dit = 1.0f/std::sqrt((float) hd_dit);
+-    const int64_t Nctx = SEQ+1;
++    const int64_t Nctx = max_text_length+1;
+     // On Hexagon the DiT's cross-attention pads its head dim and its keys with
+     // zeros to gemm_width(), the keys masked out, and takes F16 K/V: both
+     // matmuls then run on the HMX instead of as F32 x F32 on the vector units.
+@@ -924,6 +1043,10 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+     }
+     // (fused: the residual stream is F32; the DiT side takes the activation dtype)
+     ggml_tensor * context = as_type(C, ggml_mul(C, ggml_rms_norm(C, h, lm_rms_eps), lm_output_norm), at);
++    if (SEQ < max_text_length) {
++        ggml_tensor * filler = ggml_view_2d(C, context, lm_hidden, 1, context->nb[1], (size_t) (SEQ-1) * context->nb[1]);
++        context = ggml_concat(C, context, ggml_repeat_4d(C, filler, lm_hidden, max_text_length-SEQ, 1, 1), 1);
++    }
+ 
+     ggml_tensor * se = ggml_relu(C, ggml_add(C, mm_act(C, state_W1, as_type(C, t_state, at), at), state_b1));
+     ggml_tensor * state_tok = ggml_add(C, mm_act(C, state_W2, se, at), state_b2);
+@@ -931,7 +1054,15 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+ 
+     struct DC { ggml_tensor *Wq, *bq, *K, *V; };
+     std::vector<DC> dc(dit_layers);
++    // DX12, DX11 and OpenGL: the action queries always use flash attention with
++    // F32 K/V, one step instead of two matmuls, a softmax and two copies per
++    // layer and denoise step. The vision tower keeps the explicit path, which is
++    // faster there. VLA_EVO1_NO_DIT_FA=1 keeps the explicit path here too.
++#if defined(GGML_USE_D3D12) || defined(GGML_USE_D3D11) || defined(GGML_USE_OPENGL)
++    const bool dit_fa = !env_flag("VLA_EVO1_NO_DIT_FA");
++#else
+     const bool dit_fa = vla::flash_attn_enabled() && vla::fa_takes_views();
++#endif
+     for (int64_t i=0; i<dit_layers; ++i) {
+         const auto & w = dit[i];
+         dc[i].Wq = inproj_split_w(C, w.Win, E, 0);
+@@ -976,7 +1107,9 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+                               : ggml_reshape_2d(C, dit[i].n2b, E, 1);
+ 
+     auto denoise = [&](ggml_tensor * x_seq_masked, int64_t time_index) -> ggml_tensor * {
+-        ggml_tensor * time_emb = ggml_cont(C, ggml_view_1d(C, time_pos, E, (size_t) time_index * E * sizeof(float)));
++        ggml_tensor * time_emb = ggml_view_1d(C, time_pos, E, (size_t) time_index * E * sizeof(float));
++        if (!env_flag("VLA_WORK_ONCE", true))
++            time_emb = ggml_cont(C, time_emb);
+         ggml_tensor * ae = ggml_relu(C, ggml_add(C, mm_act(C, ae_W1, x_seq_masked, at), ae_b1));
+         ae = ggml_add(C, ae, ae_pos);
+         ae = ggml_relu(C, ggml_add(C, mm_act(C, ae_W2, ae, at), ae_b2));
+@@ -1054,7 +1187,7 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+             x = ggml_add(C, x1, ff);
+         }
+         ggml_tensor * x_no = ggml_add(C, ggml_mul(C, ggml_norm(C, x, proj_ln_eps), norm_out_w), norm_out_b);
+-        ggml_tensor * x_flat = ggml_reshape_1d(C, ggml_cont(C, x_no), horizon * E);
++        ggml_tensor * x_flat = ggml_reshape_1d(C, env_flag("VLA_WORK_ONCE", true) ? x_no : ggml_cont(C, x_no), horizon * E);
+         ggml_tensor * x_pooled = ggml_add(C, mm_act(C, seq_pool_w, x_flat, at), seq_pool_b);
+         ggml_tensor * mh = ggml_relu(C, ggml_add(C, mm_act(C, head_W1, x_pooled, at), head_b1));
+         // the Euler integrator below accumulates in F32
+@@ -1107,7 +1240,7 @@ std::vector<float> Evo1ModelArch::predict(const Inputs& in) {
+         { std::vector<float> qm(SEQ, 0.0f); for (int64_t p=0; p<SEQ; ++p) qm[p] = attn_ok[p] ? 1.0f : 0.0f;
+           ggml_backend_tensor_set(t_qmask, qm.data(), 0, ggml_nbytes(t_qmask)); }
+         if (gio.t_dmask) {
+-            const int64_t NK = gio.t_dmask->ne[0], rows = gio.t_dmask->ne[1], Nctx = SEQ+1;
++            const int64_t NK = gio.t_dmask->ne[0], rows = gio.t_dmask->ne[1], Nctx = max_text_length+1;
+             std::vector<float> dm((size_t) (NK*rows), 0.0f);
+             for (int64_t r=0; r<rows; ++r)
+                 for (int64_t k=Nctx; k<NK; ++k)
+diff --git a/src/models/octo.cpp b/src/models/octo.cpp
+index 4e6cf65..b8961ed 100644
+--- a/src/models/octo.cpp
++++ b/src/models/octo.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include "arch.h"
+ #include "backend.h"
++#include "env_flag.h"
+ #include "cuda/vla_cuda_ops.h"
+ #include "gguf_reader.h"
+ #include "layers/attn.h"
+@@ -1284,22 +1285,25 @@ bool resolve_score_actor_weights(const OctoRuntime& rt, OctoScoreActorWeights& w
+     return true;
+ }
+ 
+-// One reverse step as graph nodes: Fourier time embedding, conditioning MLP,
+-// concat(cond, readout, noisy action), three residual blocks, eps.
++// Fourier time embedding and conditioning MLP of the times in [1, n].
++ggml_tensor * build_time_cond(ggml_context * ctx, const OctoScoreActorWeights& w, ggml_tensor * time) {
++    constexpr float two_pi = 6.2831853071795864769f;
++
++    ggml_tensor * f       = ggml_scale(ctx, ggml_mul_mat(ctx, w.time_w, time), two_pi);
++    ggml_tensor * time_ff = ggml_concat(ctx, ggml_cos(ctx, f), ggml_sin(ctx, f), 0);
++    return linear(ctx, w.c1w, w.c1b, ggml_silu(ctx, linear(ctx, w.c0w, w.c0b, time_ff)));
++}
++
++// One reverse step as graph nodes: concat(cond_obs, noisy action), three
++// residual blocks, eps. cond_obs is concat(time cond, readout).
+ ggml_tensor * build_score_actor(ggml_context * ctx,
+                                 const OctoScoreActorWeights& w,
+-                                ggml_tensor * time,
+-                                ggml_tensor * obs,
++                                ggml_tensor * cond_obs,
+                                 ggml_tensor * actions,
+                                 bool fused) {
+     constexpr float ln_eps = 1e-6f;
+-    constexpr float two_pi = 6.2831853071795864769f;
+-
+-    ggml_tensor * f       = ggml_scale(ctx, ggml_mul_mat(ctx, w.time_w, time), two_pi);
+-    ggml_tensor * time_ff = ggml_concat(ctx, ggml_cos(ctx, f), ggml_sin(ctx, f), 0);
+-    ggml_tensor * cond    = linear(ctx, w.c1w, w.c1b, ggml_silu(ctx, linear(ctx, w.c0w, w.c0b, time_ff)));
+ 
+-    ggml_tensor * reverse_input = ggml_concat(ctx, ggml_concat(ctx, cond, obs, 0), actions, 0);
++    ggml_tensor * reverse_input = ggml_concat(ctx, cond_obs, actions, 0);
+     ggml_tensor * x = linear(ctx, w.rinw, w.rinb, reverse_input);
+     for (int i=0; i<3; ++i) {
+         if (fused) {
+@@ -1362,6 +1366,17 @@ bool run_diffusion(OctoRuntime& rt,
+             times[(size_t) step*width+i] = (float) time_value;
+     }
+ 
++    // The time signal depends on the step alone, so all steps' rows go through
++    // the conditioning MLP together instead of one graph section per step, and
++    // the step noise is scaled here. VLA_WORK_ONCE=1.
++    static const bool once = env_flag("VLA_WORK_ONCE", true);
++    if (once)
++        for (int step=0; step<steps; ++step) {
++            const float k = std::sqrt((float) sched.betas[(size_t) (steps-1-step)]);
++            for (size_t i=0; i<chunk; ++i)
++                z[(size_t) step*chunk+i] *= k;
++        }
++
+     const OctoRuntime::DiffKey key{width, action, steps};
+     const bool built = rt.diffusion.ensure(rt.backend, key, (size_t) 32*1024*1024,
+                                            [&](ggml_context * C, OctoRuntime::DiffIO& io) -> ggml_cgraph * {
+@@ -1394,6 +1409,12 @@ bool run_diffusion(OctoRuntime& rt,
+         ggml_set_input(times_all);
+         io.times = times_all;
+ 
++        ggml_tensor * cond_obs_all = nullptr;
++        if (once) {
++            ggml_tensor * cond = build_time_cond(C, w, ggml_reshape_2d(C, times_all, 1, (int64_t) width*steps));
++            cond_obs_all = ggml_concat(C, cond, ggml_repeat_4d(C, obs, kHidden, (int64_t) width*steps, 1, 1), 0);
++        }
++
+         ggml_tensor * x = x0;
+         for (int step=0; step<steps; ++step) {
+             const int   time_value = steps-1-step;
+@@ -1405,12 +1426,16 @@ bool run_diffusion(OctoRuntime& rt,
+ 
+             ggml_tensor * time = ggml_view_2d(C, times_all, 1, width, times_all->nb[1],
+                                               (size_t) step*times_all->nb[2]);
+-            ggml_tensor * eps  = build_score_actor(C, w, time, obs, x, rt.fused_ops);
++            ggml_tensor * cond_obs = once
++                ? ggml_view_2d(C, cond_obs_all, cond_obs_all->ne[0], width, cond_obs_all->nb[1],
++                               (size_t) step*width*cond_obs_all->nb[1])
++                : ggml_concat(C, build_time_cond(C, w, time), obs, 0);
++            ggml_tensor * eps  = build_score_actor(C, w, cond_obs, x, rt.fused_ops);
+             ggml_tensor * y    = ggml_scale(C, ggml_add(C, x, ggml_scale(C, eps, -alpha_2)), alpha_1);
+             if (time_value > 0) {
+                 ggml_tensor * zs = ggml_view_2d(C, z_all, action, width, z_all->nb[1],
+                                                 (size_t) step*z_all->nb[2]);
+-                y = ggml_add(C, y, ggml_scale(C, zs, std::sqrt(beta)));
++                y = ggml_add(C, y, once ? zs : ggml_scale(C, zs, std::sqrt(beta)));
+             }
+             x = ggml_clamp(C, y, -diff.max_action, diff.max_action);
+         }
 diff --git a/src/models/smolvla.cpp b/src/models/smolvla.cpp
-index 7a31ee6..a9b86f2 100644
+index 7a31ee6..4256051 100644
 --- a/src/models/smolvla.cpp
 +++ b/src/models/smolvla.cpp
 @@ -240,7 +240,8 @@ struct LayerW {
@@ -338,7 +788,45 @@ index 7a31ee6..a9b86f2 100644
      ggml_tensor * Wqkv = nullptr;
      ggml_tensor * Wgu  = nullptr;
      // W8A8 (SmolVLAModelArch::w8a8_*): INT8 copies of those GEMMs, made after
-@@ -744,7 +745,7 @@ ggml_tensor * attn_mlp(ggml_context * ctx, const LayerW & w, ggml_tensor * x_in,
+@@ -272,6 +273,7 @@ struct SmolVLAModelArch : public ModelArchBase {
+     ggml_backend_buffer_t weight_buf  = nullptr;
+     bool                  ggml_cuda   = false;   // ggml-cuda kernels: CUDA or ROCm/HIP
+     bool                  fused_ops   = false;   // CUDA fused (bit-exact) paths
++    bool                  qkv_in_place = false;  // expert self-attention: q|k|v written into one buffer per layer (VLA_SMOLVLA_QKV_IN_PLACE=0/1)
+     bool                  is_sycl     = false;
+     // LM and expert layers as fused nodes (fused_layer_kv / fused_layer_cross).
+     bool                  fused_lm    = false;
+@@ -391,6 +393,29 @@ ggml_tensor * siglip_attention(ggml_context * C, const EncCfg & c, const EncBloc
+ 
+ // One pre-norm SigLIP encoder block (SmolVLM2 tower), same graph as the other
+ // in-tree models. Bidirectional attention, F32 score accumulation, tanh GELU.
++// build_siglip_layer for nv views in one go: x is [H, seq * nv], q|k|v is one
++// GEMM and the heads are copied straight out of its output.
++ggml_tensor * build_siglip_layer_views(ggml_context * C, const EncCfg & c, const EncBlockW & w,
++                                       ggml_tensor * x, int64_t seq, int64_t nv) {
++    ggml_tensor * qkv = linear(C, w.Wqkv, w.bqkv, layer_norm(C, x, w.ln1w, w.ln1b, c.ln_eps));
++    const size_t es = ggml_element_size(qkv);
++    auto part = [&](int64_t i) {
++        return ggml_view_4d(C, qkv, c.head_dim, c.heads, seq, nv, c.head_dim * es, qkv->nb[1], seq * qkv->nb[1],
++                            i * c.hidden * es);
++    };
++    // the score product takes rows of any stride: VLA_VIT_QK_VIEWS=1 leaves out these two copies
++    ggml_tensor * Q = ggml_permute(C, part(0), 0, 2, 1, 3);
++    ggml_tensor * K = ggml_permute(C, part(1), 0, 2, 1, 3);
++    if (!env_flag("VLA_VIT_QK_VIEWS")) {
++        Q = ggml_cont(C, Q);
++        K = ggml_cont(C, K);
++    }
++    ggml_tensor * V = ggml_cont(C, ggml_permute(C, part(2), 1, 2, 0, 3));
++    ggml_tensor * att = attention(C, Q, K, V, nullptr, 1.0f/std::sqrt((float) c.head_dim), c.hidden, seq, nv);
++    ggml_tensor * h1  = ggml_add(C, x, linear(C, w.Wo, w.bo, ggml_reshape_2d(C, att, c.hidden, seq * nv)));
++    return ggml_add(C, h1, ffn_gelu(C, w.Wfc1, w.bfc1, w.Wfc2, w.bfc2, layer_norm(C, h1, w.ln2w, w.ln2b, c.ln_eps)));
++}
++
+ ggml_tensor * build_siglip_layer(ggml_context * C, const EncCfg & c, const EncBlockW & w,
+                                  ggml_tensor * x, int64_t seq) {
+     ggml_tensor * n1 = layer_norm(C, x, w.ln1w, w.ln1b, c.ln_eps);
+@@ -744,7 +769,7 @@ ggml_tensor * attn_mlp(ggml_context * ctx, const LayerW & w, ggml_tensor * x_in,
      ggml_tensor * h1 = ggml_add(ctx, x_in, mm_w(ctx, w.Wo, ggml_reshape_2d(ctx, fa, cfg.q_full_dim, seq)));
  
      ggml_tensor * x_norm_mlp = rms_norm(ctx, h1, w.Wln_post, cfg.rms_eps);
@@ -347,10 +835,57 @@ index 7a31ee6..a9b86f2 100644
      // One gate|up matmul and a SwiGLU: two NPU ops where the split weights take
      // four, in a step loop where each op costs more to issue than to compute.
      if (w.Wgu)
-@@ -773,6 +774,20 @@ ggml_tensor * build_expert_self_attn_layer(
+@@ -767,12 +792,66 @@ ggml_tensor * build_vlm_layer(ggml_context * ctx, const LayerW & w,
+     return attn_mlp(ctx, w, x_in, rope(ctx, rope_spec(cfg), q_h, positions), *k_out, *v_out, mask, cfg, cfg.n_prefix);
+ }
+ 
++// One buffer per expert self-attention layer, F32 [(nq + 2 nkv) hd, n_full]: a row holds the q, k and v heads of one token. The prefix
++// K/V are copied in once per request; each denoise step writes its q|k|v product into the rows after them, turns q and k in place, and
++// the attention reads K and V over all rows. That saves the two CONCATs per layer and step, which copied the constant prefix every time.
++struct QkvBuf {
++    ggml_tensor * b = nullptr;
++    ggml_tensor * k_pre = nullptr, * v_pre = nullptr;   // the prefix copies: every read depends on them
++};
++
++ggml_tensor * qkv_heads(ggml_context * ctx, ggml_tensor * b, const Config & cfg, int64_t head0, int64_t n_heads, int64_t n_rows, ggml_tensor * dep) {
++    const size_t  hb = cfg.head_dim*ggml_element_size(b);
++    ggml_tensor * t  = ggml_view_3d(ctx, b, cfg.head_dim, n_heads, n_rows, hb, b->nb[1], (size_t) head0*hb);
++    t->src[1] = dep;   // a view runs nothing; the extra source only orders the graph
++    return t;
++}
++
++QkvBuf qkv_buf(ggml_context * ctx, ggml_tensor * cached_K, ggml_tensor * cached_V, const Config & cfg) {
++    QkvBuf q;
++    q.b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, (cfg.n_q_heads + 2*cfg.n_kv_heads)*cfg.head_dim, cfg.n_full);
++    ggml_set_output(q.b);   // never freed or reused while the steps still read it
++    q.k_pre = ggml_cpy(ctx, cached_K, qkv_heads(ctx, q.b, cfg, cfg.n_q_heads, cfg.n_kv_heads, cfg.n_prefix, nullptr));
++    q.v_pre = ggml_cpy(ctx, cached_V, qkv_heads(ctx, q.b, cfg, cfg.n_q_heads + cfg.n_kv_heads, cfg.n_kv_heads, cfg.n_prefix, nullptr));
++    return q;
++}
++
+ ggml_tensor * build_expert_self_attn_layer(
+     ggml_context * ctx, const LayerW & w,
+-    ggml_tensor * x_in, ggml_tensor * cached_K, ggml_tensor * cached_V,
++    ggml_tensor * x_in, ggml_tensor * cached_K, ggml_tensor * cached_V, const QkvBuf & buf,
      ggml_tensor * positions_full, ggml_tensor * mask_full, const Config & cfg)
  {
      ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
++    if (buf.b) {
++        ggml_tensor * qkv = mm_w(ctx, w.Wqkv, x_norm);
++        GGML_ASSERT(qkv->ne[0] == buf.b->ne[0] && qkv->nb[1] == buf.b->nb[1]);
++        qkv->view_src  = buf.b;
++        qkv->view_offs = (size_t) cfg.n_prefix*buf.b->nb[1];
++        ggml_tensor * in = ggml_view_3d(ctx, qkv, cfg.head_dim, cfg.n_q_heads + cfg.n_kv_heads, cfg.n_suffix,
++                                        cfg.head_dim*ggml_element_size(qkv), qkv->nb[1], 0);
++        ggml_tensor * qk = rope(ctx, rope_spec(cfg), in, positions_full);
++        qk->view_src  = in->view_src;   // in place
++        qk->view_offs = in->view_offs;
++        for (int d=0; d<GGML_MAX_DIMS; ++d)
++            qk->nb[d] = in->nb[d];
++        ggml_tensor * q = ggml_view_3d(ctx, qk, cfg.head_dim, cfg.n_q_heads, cfg.n_suffix, qk->nb[1], qk->nb[2], 0);
++        return attn_mlp(ctx, w, x_in, q, qkv_heads(ctx, buf.b, cfg, cfg.n_q_heads, cfg.n_kv_heads, cfg.n_full, buf.k_pre),
++                        qkv_heads(ctx, buf.b, cfg, cfg.n_q_heads + cfg.n_kv_heads, cfg.n_kv_heads, cfg.n_full, buf.v_pre), mask_full, cfg, cfg.n_suffix);
++    }
 +    if (w.Wqkv) {
 +        // One q|k|v matmul and one RoPE over the q and k heads together: two
 +        // matmuls and a RoPE fewer per layer and denoise step.
@@ -368,7 +903,33 @@ index 7a31ee6..a9b86f2 100644
      ggml_tensor * q_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wq, x_norm), cfg.head_dim, cfg.n_q_heads,  cfg.n_suffix);
      ggml_tensor * k_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wk, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
      ggml_tensor * v_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wv, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
-@@ -1223,11 +1238,13 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
+@@ -1171,13 +1250,24 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
+         pending_f32.push_back({std::string(VP) + "post_layernorm.weight", vt.post_ln_w, {H}});
+         pending_f32.push_back({std::string(VP) + "post_layernorm.bias",   vt.post_ln_b, {H}});
+         vt.enc.blk.resize(m->vit_layers);
++        // All views in one pass with q|k|v as one GEMM. A part streamed into a
++        // view loads as float, so not for a file that packs the weights.
++        bool vit_batch = false;
++#if defined(GGML_USE_D3D12) || defined(GGML_USE_D3D11) || defined(GGML_USE_OPENGL)
++        if (env_flag("VLA_SMOLVLA_VIT_BATCH", true) && !vt.enc.cfg.fused && !vla::flash_attn_enabled()) {
++            const ggml_type ft = use_gguf ? gst.file_type(hf_to_gguf(
++                (std::string(VP) + "encoder.layers.0.self_attn.q_proj.weight").c_str())) : GGML_TYPE_COUNT;
++            vit_batch = ft == GGML_TYPE_COUNT || !ggml_is_quantized(ft);
++        }
++        std::printf("vla(smolvla): picture part: %s\n", vit_batch ? "all pictures in one pass" : "one pass per picture");
++#endif
+         for (int64_t i=0; i<m->vit_layers; ++i) {
+             EncBlockW & w = vt.enc.blk[i];
+             char pb[256]; std::snprintf(pb, sizeof(pb), "%sencoder.layers.%lld.", VP, (long long) i);
+             const std::string pf = pb;
+             w.ln1w = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H); w.ln1b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+             w.ln2w = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H); w.ln2b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+-            if (vt.enc.cfg.fused) {
++            if (vt.enc.cfg.fused || vit_batch) {
+                 // q, k and v stream into row slices of one [H, 3H] GEMM weight
+                 // (and one [3H] bias); the views are initialised by alloc_weights.
+                 w.Wqkv = ggml_new_tensor_2d(ctx, wdt, H, 3*H);
+@@ -1223,11 +1313,13 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
          return W;
      };
  
@@ -385,7 +946,7 @@ index 7a31ee6..a9b86f2 100644
      {
          const auto file_float = [&](const char * name) {
              const ggml_type ft = use_gguf ? gst.file_type(hf_to_gguf(name)) : GGML_TYPE_COUNT;
-@@ -1235,6 +1252,13 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
+@@ -1235,6 +1327,14 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
          };
          fuse_vlm_gu = file_float("model.vlm_with_expert.vlm.model.text_model.layers.0.mlp.gate_proj.weight");
          fuse_exp_gu = file_float("model.vlm_with_expert.lm_expert.layers.0.mlp.gate_proj.weight");
@@ -394,12 +955,13 @@ index 7a31ee6..a9b86f2 100644
 +        fuse_vlm_gu  = fuse_vlm_gu && fuse;
 +        fuse_exp_gu  = fuse_exp_gu && fuse;
 +        fuse_exp_qkv = fuse && file_float("model.vlm_with_expert.lm_expert.layers.0.self_attn.q_proj.weight");
-+        std::printf("vla(smolvla): merged weights: gate|up %d %d, expert q|k|v %d\n", fuse_vlm_gu, fuse_exp_gu, fuse_exp_qkv);
++        m->qkv_in_place = fuse_exp_qkv && env_flag("VLA_SMOLVLA_QKV_IN_PLACE", true);
++        std::printf("vla(smolvla): merged weights: gate|up %d %d, expert q|k|v %d, in place %d\n", fuse_vlm_gu, fuse_exp_gu, fuse_exp_qkv, m->qkv_in_place);
 +#endif
      }
  #endif
  
-@@ -1278,7 +1302,7 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
+@@ -1278,7 +1378,7 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
          LayerW & w = m->expert_layers[i];
          const bool self_attn = expert_self_attn(cfg, i);
          w.Wln_in   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.expert_h);
@@ -408,8 +970,91 @@ index 7a31ee6..a9b86f2 100644
              w.Wqkv = fused_weight(cfg.expert_h, {{&w.Wq, cfg.q_full_dim}, {&w.Wk, cfg.kv_full_dim}, {&w.Wv, cfg.kv_full_dim}});
          } else {
              w.Wq = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h, cfg.q_full_dim);
+@@ -1675,6 +1775,12 @@ void build_graph(SmolVLAModelArch * m, ggml_context * ctx, SmolVLAModelArch::Mai
+         }
+     }
+ 
++    std::vector<QkvBuf> qkv(cfg.n_layers);
++    if (m->qkv_in_place)
++        for (int li=0; li<cfg.n_layers; ++li)
++            if (expert_self_attn(cfg, li) && m->expert_layers[li].Wqkv)
++                qkv[li] = qkv_buf(ctx, K[li], V[li], cfg);
++
+     const float dt = -1.f/static_cast<float>(cfg.num_steps);
+     ggml_tensor * x_t = io.x0;
+     for (int step=0; step<cfg.num_steps; ++step) {
+@@ -1683,7 +1789,7 @@ void build_graph(SmolVLAModelArch * m, ggml_context * ctx, SmolVLAModelArch::Mai
+         ggml_tensor * h              = linear(ctx, m->W_at2, m->b_at2, ggml_silu(ctx, mlp1));
+         for (int li=0; li<cfg.n_layers; ++li) {
+             if (expert_self_attn(cfg, li)) {
+-                h = build_expert_self_attn_layer(ctx, m->expert_layers[li], h, K[li], V[li],
++                h = build_expert_self_attn_layer(ctx, m->expert_layers[li], h, K[li], V[li], qkv[li],
+                                                  io.pos_full, mask_full_f16, cfg);
+             } else {
+                 h = build_expert_cross_attn_layer(ctx, m->expert_layers[li], h,
+@@ -1776,8 +1882,9 @@ std::vector<float> predict_impl(SmolVLAModelArch* m, const Inputs& in) {
+         // take every view in one pass (nv * n_patches rows per GEMM, a batch of nv to
+         // the attention); the per-op graph runs one view per compute.
+         const bool fused = m->vit.enc.cfg.fused;
++        const bool batch = !fused && m->vit.enc.blk[0].Wqkv;   // VLA_SMOLVLA_VIT_BATCH=1
+         auto encode = [&](int first, int count) -> bool {
+-            const int64_t nv = fused ? count : 1;
++            const int64_t nv = fused || batch ? count : 1;
+             ggml_context * VC = m->vision_scratch.reset(size_t(256)*1024*1024);
+             if (!VC) { std::fprintf(stderr, "vla(smolvla): ggml_init(vision ctx) failed\n"); return false; }
+             ggml_tensor * t_px = ggml_new_tensor_4d(VC, GGML_TYPE_F32, m->vit_image, m->vit_image, 3, nv); ggml_set_input(t_px);
+@@ -1793,6 +1900,11 @@ std::vector<float> predict_impl(SmolVLAModelArch* m, const Inputs& in) {
+                 ggml_tensor * hv = m->vit.enc.build(VC, as_type(VC, emb, GGML_TYPE_BF16), n_patches, nv);
+                 shuf = layer_norm(VC, as_type(VC, hv, GGML_TYPE_F32), m->vit.post_ln_w, m->vit.post_ln_b,
+                                   m->vit.enc.cfg.ln_eps);
++            } else if (batch) {
++                ggml_tensor * hv = ggml_reshape_2d(VC, m->vit.embed_conv(VC, t_px, m->vit_patch, grid), H, n_patches * nv);
++                for (const EncBlockW & w : m->vit.enc.blk)
++                    hv = build_siglip_layer_views(VC, m->vit.enc.cfg, w, hv, n_patches, nv);
++                shuf = layer_norm(VC, hv, m->vit.post_ln_w, m->vit.post_ln_b, m->vit.enc.cfg.ln_eps);
+             } else {
+                 ggml_tensor * hv = m->vit.embed_conv(VC, ggml_reshape_3d(VC, t_px, m->vit_image, m->vit_image, 3),
+                                                      m->vit_patch, grid);
+diff --git a/src/modules/encoder.cpp b/src/modules/encoder.cpp
+index 66fde7f..e838326 100644
+--- a/src/modules/encoder.cpp
++++ b/src/modules/encoder.cpp
+@@ -195,22 +195,27 @@ ggml_tensor * EncStack::block(ggml_context * C, const EncBlockW & w, ggml_tensor
+ }
+ 
+ bool fold_layer_scale(ggml_tensor * W, ggml_tensor * b, const ggml_tensor * ls) {
+-    if (W->type != GGML_TYPE_BF16 || b->type != GGML_TYPE_F32 || ls->type != GGML_TYPE_F32 ||
++    const bool f16 = W->type == GGML_TYPE_F16;
++    if ((!f16 && W->type != GGML_TYPE_BF16) || b->type != GGML_TYPE_F32 || ls->type != GGML_TYPE_F32 ||
+         ggml_nelements(b) != W->ne[1] || ggml_nelements(ls) != W->ne[1])
+         return false;
+     const int64_t K = W->ne[0], N = W->ne[1];
+     std::vector<float>       s((size_t) N), bb((size_t) N), wf((size_t) (K * N));
+-    std::vector<ggml_bf16_t> wb((size_t) (K * N));
++    std::vector<ggml_bf16_t> wb((size_t) (f16 ? 0 : K * N));
++    std::vector<ggml_fp16_t> wh((size_t) (f16 ? K * N : 0));
++    void * raw = f16 ? (void *) wh.data() : (void *) wb.data();
+     ggml_backend_tensor_get(ls, s.data(), 0, ggml_nbytes(ls));
+     ggml_backend_tensor_get(b, bb.data(), 0, ggml_nbytes(b));
+-    ggml_backend_tensor_get(W, wb.data(), 0, ggml_nbytes(W));
+-    ggml_bf16_to_fp32_row(wb.data(), wf.data(), K * N);
++    ggml_backend_tensor_get(W, raw, 0, ggml_nbytes(W));
++    if (f16) ggml_fp16_to_fp32_row(wh.data(), wf.data(), K * N);
++    else     ggml_bf16_to_fp32_row(wb.data(), wf.data(), K * N);
+     for (int64_t n = 0; n < N; ++n) {
+         for (int64_t k = 0; k < K; ++k) wf[n * K + k] *= s[n];
+         bb[n] *= s[n];
+     }
+-    ggml_fp32_to_bf16_row(wf.data(), wb.data(), K * N);
+-    ggml_backend_tensor_set(W, wb.data(), 0, ggml_nbytes(W));
++    if (f16) ggml_fp32_to_fp16_row(wf.data(), wh.data(), K * N);
++    else     ggml_fp32_to_bf16_row(wf.data(), wb.data(), K * N);
++    ggml_backend_tensor_set(W, raw, 0, ggml_nbytes(W));
+     ggml_backend_tensor_set(b, bb.data(), 0, ggml_nbytes(b));
+     return true;
+ }
 diff --git a/src/serving/vla-cli.cpp b/src/serving/vla-cli.cpp
-index 992e69a..27b366e 100644
+index 992e69a..580d3e4 100644
 --- a/src/serving/vla-cli.cpp
 +++ b/src/serving/vla-cli.cpp
 @@ -37,6 +37,7 @@
@@ -509,7 +1154,7 @@ index 992e69a..27b366e 100644
      if (!m) {
          std::fprintf(stderr, "vla-cli: model_load failed\n");
          return 1;
-@@ -412,7 +454,23 @@ int main(int argc, char ** argv) {
+@@ -412,7 +454,24 @@ int main(int argc, char ** argv) {
      std::vector<ImageView>            views(image_paths.size());
      for (size_t v=0; v<image_paths.size(); ++v) {
          int w = 0, h = 0;
@@ -527,6 +1172,7 @@ index 992e69a..27b366e 100644
 +            imgbuf[v].resize(size_t(3)*tw * th);
 +            for (int y = 0; y < th; ++y) for (int x = 0; x < tw; ++x)
 +                for (int c = 0; c < 3; ++c) imgbuf[v][(size_t(y)*tw + x)*3 + c] = px[(size_t(y*h/th)*w + size_t(x*w/tw))*3 + c];
++            if (arch == Arch::EVO1 && v == 2) std::fill(imgbuf[v].begin(), imgbuf[v].end(), (uint8_t) 0);  // as the LIBERO client sends it
 +            w = tw; h = th;
 +            stbi_image_free(px);
 +            std::fprintf(stderr, "vla-cli: llama mode, embedded robot picture %dx%d, %zu view(s), fake tokens %s\n", w, h, image_paths.size(), tokens_s.c_str());
@@ -534,7 +1180,7 @@ index 992e69a..27b366e 100644
              model_free(m);
              return 1;
          }
-@@ -431,13 +489,48 @@ int main(int argc, char ** argv) {
+@@ -431,13 +490,48 @@ int main(int argc, char ** argv) {
      in.state       = state.data();
      in.noise       = nullptr;  // predict() samples N(0,1) when omitted
  

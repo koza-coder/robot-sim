@@ -113,6 +113,7 @@ class App:
         self.steps = tk.IntVar(value=s.get('steps', 300))
         self.ep_steps = tk.IntVar(value=s.get('ep_steps', 500))  # 500 = vla.cpp's LIBERO limit; NVIDIA's GR00T eval uses 720
         self.replay = tk.IntVar(value=0)  # set from the model (its default) in model_changed
+        self.noise = tk.IntVar(value=s.get('noise', 0))  # 0 = the model's own number (SmolVLA 10, Evo-1 32)
         self.after = tk.IntVar(value=s.get('after', 0))
         self.view = tk.BooleanVar(value=s.get('view', True))
         self.record = tk.BooleanVar(value=s.get('record', False))
@@ -120,7 +121,8 @@ class App:
         self.phys = tk.BooleanVar(value=s.get('phys', False))
         rows = [('Scene set', self.suite), ('Change (LIBERO-PRO)', self.change), ('Task', self.task), ('Model', self.model),
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6)),
-                ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6))]
+                ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6)),
+                ('Noise steps per answer (0 = default)', ttk.Spinbox(f, from_=0, to=100, textvariable=self.noise, width=6))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
                            ttk.Spinbox(f, from_=100, to=1500, increment=20, textvariable=self.ep_steps, width=6),
                            ttk.Checkbutton(f, text='show the 3D window', variable=self.view)]
@@ -150,7 +152,7 @@ class App:
         self.change.current([k for k, _ in CHANGES].index(s.get('change', '')) if s.get('change', '') in [k for k, _ in CHANGES] else 0)
         for w in (self.suite, self.change):
             w.bind('<<ComboboxSelected>>', lambda e: self.fill_tasks(0))
-        self.model.bind('<<ComboboxSelected>>', lambda e: self.replay.set(MODELS[self.model.current()][3]))
+        self.model.bind('<<ComboboxSelected>>', lambda e: (self.replay.set(MODELS[self.model.current()][3]), self.noise.set(0)))
         self.replay.set(s['replay'] if s.get('model') == MODELS[self.model.current()][0] and s.get('replay') else MODELS[self.model.current()][3])
         self.fill_tasks(s.get('task', 0))
         self.sync()
@@ -175,17 +177,18 @@ class App:
         self.sim = ttk.Combobox(o, state='readonly', values=[x[0] for x in SIMS], width=50)
         self.sim_task = ttk.Combobox(o, state='readonly', width=50)
         self.sim_eps, self.sim_seed = tk.IntVar(value=1), tk.IntVar(value=1001)
-        self.sim_view = tk.BooleanVar(value=True)
+        self.sim_view, self.sim_noise = tk.BooleanVar(value=True), tk.IntVar(value=0)
         rows = [('Simulator', self.sim), ('Task', self.sim_task), ('Episodes', ttk.Spinbox(o, from_=1, to=50, textvariable=self.sim_eps, width=6)),
                 ('Layout (any number)', ttk.Spinbox(o, from_=0, to=99999, textvariable=self.sim_seed, width=8)),
+                ('Noise steps per answer (0 = default)', ttk.Spinbox(o, from_=0, to=100, textvariable=self.sim_noise, width=6)),
                 ('', ttk.Checkbutton(o, text='show the 3D window', variable=self.sim_view))]
         for i, (label, w) in enumerate(rows):
             ttk.Label(o, text=label).grid(row=i, column=0, sticky='w', pady=2)
             w.grid(row=i, column=1, sticky='w', pady=2)
         self.sim_go = ttk.Button(o, text='Start', command=self.run_sim)
-        self.sim_go.grid(row=5, column=0, sticky='w', pady=6)
+        self.sim_go.grid(row=6, column=0, sticky='w', pady=6)
         ttk.Label(o, text='Needs the package gym-aloha and Meta-World (Run tab, Add packages) and the model from the Models tab. The output appears in the Run tab; Stop is there too.\n'
-                          'Videos: outputs\\simulators').grid(row=6, column=0, columnspan=2, sticky='w')
+                          'Videos: outputs\\simulators').grid(row=7, column=0, columnspan=2, sticky='w')
         self.sim.current(0)
         self.sim.bind('<<ComboboxSelected>>', lambda e: self.fill_sim())
         self.fill_sim()
@@ -210,11 +213,15 @@ class App:
                 return
         try:
             args = [SIMS[self.sim.current()][1], '--task', self.sim_task.get(), '--episodes', self.sim_eps.get(), '--seed', self.sim_seed.get()]
+            noise = self.sim_noise.get()
         except tk.TclError:
             self.say('FAILED: a number field is not a number\n')
             return
+        if not 0 <= noise <= 100:
+            self.say('FAILED: noise steps must be 0-100\n')
+            return
         args += ['--server', os.path.join(ROOT, 'server', 'vla-server.exe'), '--model', model, '--out', os.path.join(ROOT, 'outputs', 'simulators')]
-        self.launch([py, '-u', os.path.join(ROOT, 'simulators', 'sim_client.py')] + [str(x) for x in args] + (['--view'] if self.sim_view.get() else []), dict(os.environ))
+        self.launch([py, '-u', os.path.join(ROOT, 'simulators', 'sim_client.py')] + [str(x) for x in args] + (['--view'] if self.sim_view.get() else []), dict(os.environ, VLA_NUM_STEPS=str(noise)) if noise else dict(os.environ))
 
     def models_tab(self, t):
         t.columnconfigure(0, weight=1)
@@ -299,7 +306,7 @@ class App:
     def run(self):
         try:
             start, eps, steps, after = self.start.get(), self.episodes.get(), self.steps.get(), self.after.get()
-            replay, ep_steps = self.replay.get(), self.ep_steps.get()
+            replay, ep_steps, noise = self.replay.get(), self.ep_steps.get(), self.noise.get()
         except tk.TclError:
             self.say('FAILED: a number field is not a number\n')
             return
@@ -308,6 +315,9 @@ class App:
             return
         if not 1 <= replay <= 50:
             self.say('FAILED: replay must be 1-50\n')
+            return
+        if not 0 <= noise <= 100:
+            self.say('FAILED: noise steps must be 0-100\n')
             return
         name, arch, model, _ = MODELS[self.model.current()]
         suite, task = self.suite_key(), self.task.current()
@@ -325,10 +335,12 @@ class App:
             self.say('FAILED: LIBERO-PRO is not installed; use Add packages\n')
             return
         json.dump({'mode': self.mode.get(), 'suite': suite, 'change': change, 'task': task, 'model': name, 'start': start, 'episodes': eps,
-                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'noise': noise, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.cpu.get():
             env['VLA_DEVICE'] = 'cpu'  # vla-server: skip the D3D12 GPU, ggml CPU backend only
+        if noise:
+            env['VLA_NUM_STEPS'] = str(noise)  # vla-server: fewer passes of the action part (SmolVLA, Evo-1, pi0.5, GR00T); the other models ignore it
         if self.phys.get():
             env['ROBOT_SIM_PHYS'] = '1'  # run_robot.py: VLA_N_THREADS = cores, affinity = one logical processor per core
         if self.mode.get() == 'interactive':
