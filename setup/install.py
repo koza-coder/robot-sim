@@ -133,6 +133,8 @@ class Installer:
             self.run([PY, '-c', "import mujoco, torch, zmq, google.protobuf; print('imports OK', mujoco.__version__, torch.__version__)"], 10)
         self.step('libero-4-client', 'LIBERO 4 of 7: packages of the robot client (the biggest part)', client)
 
+        self.step('libero-pi05', 'pi0.5 tokenizer support', lambda: self.pip(PY, 'sentencepiece==0.2.1'))
+
         def fixes():
             # robosuite 1.4.0 loads mujoco.dll from its own folder, forces Linux-only drawing and logs to /tmp; macros.py does not read macros_private.py in this version
             sp = self.run([PY, '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])"], 5).splitlines()[-1].strip(); rs = J(sp, 'robosuite')

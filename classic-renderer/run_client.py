@@ -15,6 +15,8 @@ if os.environ.get('ROBOT_SIM_PRO') == '1':  # LIBERO-PRO's changed sets
 if os.environ.get('ROBOT_SIM_N16_MODEL'):  # GR00T N1.6: 224 or 252 px, from the model file
     import gr00t_n16
     gr00t_n16.install(os.environ['ROBOT_SIM_N16_MODEL'])
+import contrast
+contrast.install()
 _ga, _rs, _n = VlaCppClient.get_action, VlaCppClient.reset, [0]
 def _get_action(self, obs):
     _n[0] += 1

@@ -21,6 +21,9 @@ if [ ! -f $V/.patched ]; then co vla.cpp https://github.com/VinRobotics/vla.cpp.
   git -C $V apply $S/vla.cpp-ed9d038e9-dx12.patch; python3 $S/edit_zmq.py $V $P
   get https://raw.githubusercontent.com/koza-coder/llama.cpp-directx12/v0.8.1/vendor/stb/stb_image.h stb_image.h dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
   cp $D/stb_image.h $V/src/serving/stb_image.h; touch $V/.patched; fi
+if ! git -C "$V" apply --reverse --check "$S/contrastflow.patch" 2>/dev/null; then
+  git -C "$V" apply "$S/contrastflow.patch"
+fi
 
 # 2 dependencies (pinned tarballs), built with the same toolchain as the DLLs
 get https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protobuf-cpp-3.21.12.tar.gz protobuf-cpp-3.21.12.tar.gz 4eab9b524aa5913c6fffb20b2a8abf5ef7f95a80bc0701f3a6dbb4c607f73460

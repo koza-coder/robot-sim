@@ -19,6 +19,8 @@ import mujoco
 from client.vla_cpp_client import VlaCppClient
 from client.adapters import LeRobotPipelineAdapter, Evo1PipelineAdapter, OctoPipelineAdapter, Gr00tPipelineAdapter
 from sim.libero.libero_env import LiberoEnv
+import contrast
+contrast.install()
 if os.environ.get('ROBOT_SIM_N16_MODEL'):  # GR00T N1.6: 224 or 252 px, from the model file
     import gr00t_n16
     gr00t_n16.install(os.environ['ROBOT_SIM_N16_MODEL'])
@@ -178,6 +180,8 @@ class Session:
         self.view.send(('state', d.qpos.copy(), d.mocap_pos.copy(), d.mocap_quat.copy(), 1, self.step))
 
     def send_ui(self):
+        if self.a.arch in contrast.MODELS:
+            self.view.send(('contrast', contrast.state['on']))
         self.view.send(('ui', {'mode': self.mode, 'command': self.command, 'step': self.step, 'max_steps': self.a.max_steps,
                                'ms': self.ms, 'result': self.result, 'known': list(self.known), 'goal_known': self.goal is not None,
                                'auto_reset': self.auto_reset,
@@ -231,6 +235,8 @@ class Session:
         elif t == 'auto':
             self.auto_reset = not self.auto_reset
             log('auto reset before a command: %s' % ('on' if self.auto_reset else 'off'))
+        elif t == 'contrast' and self.a.arch in contrast.MODELS:
+            contrast.switch()
         elif t == 'move':
             self.move(m)
         elif t == 'quit':

@@ -1,12 +1,16 @@
 # live_view.py (Claude 2026-12-03): sends the simulator state to viewer.py. Used by run_client.py when ROBOT_SIM_VIEWER=1.
 # It must never break a run: any error switches the live view off with one line and the episode goes on.
-import os, pickle, subprocess, sys, tempfile
+import json, os, pickle, subprocess, sys, tempfile, threading
+
+import contrast
 
 _proc = None
 _dead = False
 _count = 0
 _dir = None
 _log = None
+_lock = threading.Lock()
+ARCH = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv[:-1] else ''
 
 
 def _off(why):
@@ -23,15 +27,29 @@ def _start():
     path = os.environ.get('ROBOT_SIM_VIEWER_LOG') or os.path.join(_dir, 'viewer.log')
     _log = open(path, 'w')
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    _proc = subprocess.Popen([sys.executable, os.path.join(here, 'viewer.py')], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=_log, env=env, creationflags=flags)
+    _proc = subprocess.Popen([sys.executable, os.path.join(here, 'viewer.py')], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=_log, env=env, creationflags=flags)
     print('live view: started, log %s' % path, flush=True)
+    threading.Thread(target=_read, daemon=True).start()
+    if ARCH in contrast.MODELS:
+        _send(('contrast', contrast.state['on']))
 
 
 def _send(msg):
     if _proc.poll() is not None:
         raise RuntimeError('the viewer window was closed or failed (exit %s)' % _proc.returncode)
-    pickle.dump(msg, _proc.stdin, protocol=4)
-    _proc.stdin.flush()
+    with _lock:
+        pickle.dump(msg, _proc.stdin, protocol=4)
+        _proc.stdin.flush()
+
+
+def _read():
+    """clicks in the window (JSON lines): only the ContrastFlow switch"""
+    for line in _proc.stdout:
+        try:
+            if json.loads(line).get('t') == 'contrast' and ARCH in contrast.MODELS:
+                _send(('contrast', contrast.switch()))
+        except Exception as e:
+            print('live view: click ignored (%s: %s)' % (type(e).__name__, e), flush=True)
 
 
 def install():

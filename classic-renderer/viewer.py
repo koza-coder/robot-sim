@@ -48,7 +48,7 @@ def close_window(win):
 
 
 lock = threading.Lock()
-latest = {'model': None, 'state': None, 'ui': None, 'eof': False}
+latest = {'model': None, 'state': None, 'ui': None, 'contrast': None, 'eof': False}
 
 
 def send(**msg):
@@ -68,6 +68,8 @@ def reader():
                     latest['model'], latest['state'] = msg, None
                 elif msg[0] == 'ui':
                     latest['ui'] = msg[1]
+                elif msg[0] == 'contrast':
+                    latest['contrast'] = msg[1]
                 else:
                     latest['state'] = msg
     except Exception:
@@ -111,6 +113,8 @@ def _icons():
     ex, ey = 16 + 10 * math.cos(a), 16 - 10 * math.sin(a)
     rot |= _poly([(ex - 5.5, ey - 1.5), (ex + 4, ey - 5), (ex + 2, ey + 5)])
     ic['rotate'] = rot
+    eye = (abs(np.hypot(xs - 16, ys - 26) - 17) <= 1.4) & (ys < 17.5) | (abs(np.hypot(xs - 16, ys - 6) - 17) <= 1.4) & (ys > 14.5)
+    ic['contrast'] = eye & (abs(xs - 16) < 14) | (np.hypot(xs - 16, ys - 16) <= 4)
     ic['play'] = _poly([(10, 6), (10, 26), (26, 16)])
     ic['pause'] = _poly([(9, 7), (14, 7), (14, 25), (9, 25)]) | _poly([(18, 7), (23, 7), (23, 25), (18, 25)])
     ic['stop'] = _poly([(8, 8), (24, 8), (24, 24), (8, 24)])
@@ -163,6 +167,7 @@ class View:
         self.views = [(VIEWS[0][0], self.cam)]
         self.fixed_scene = None
         # interactive state
+        self.contrast = None           # ContrastFlow: True / False, None = this model does not have it
         self.ui = None                 # last 'ui' dict from interactive.py; None = plain live view
         self.tool = 'move'
         self.sel = -1                  # selected body (root body with a free joint)
@@ -343,8 +348,10 @@ class View:
 
     def draw_toolbar(self, rect):
         self.toolbar = []
-        mode = self.ui.get('mode', 'idle')
-        items = ['select', 'move', 'rotate', None, 'pause' if mode == 'running' else 'play', 'stop']
+        mode = (self.ui or {}).get('mode', 'idle')
+        items = ['select', 'move', 'rotate', None, 'pause' if mode == 'running' else 'play', 'stop'] if self.ui is not None else []
+        if self.contrast is not None:
+            items += [None, 'contrast']
         size, gap = 44, 4
         x = rect.left + rect.width - (len(items) * (size + gap)) - 10
         y = rect.bottom + rect.height - size - 10
@@ -352,7 +359,7 @@ class View:
             if it is None:
                 x += 12
                 continue
-            on = (it == self.tool) or (it == 'pause' and mode == 'paused')
+            on = (it == self.tool) or (it == 'pause' and mode == 'paused') or (it == 'contrast' and self.contrast)
             bg = (0.25, 0.47, 0.82) if on else (0.22, 0.22, 0.24)
             mujoco.mjr_rectangle(mujoco.MjrRect(x - 1, y - 1, size + 2, size + 2), 0.55, 0.55, 0.58, 1.0)
             mujoco.mjr_rectangle(mujoco.MjrRect(x, y, size, size), bg[0], bg[1], bg[2], 1.0)
@@ -381,6 +388,8 @@ class View:
             lines.append('! ' + self.note)
         label = self.views[self.main % len(self.views)][0]
         lines.append(label + ' (C: next view)')
+        if self.contrast is not None:
+            lines.append('ContrastFlow: ' + ('ON' if self.contrast else 'off') + ' (F)')
         self.text(rect, '\n'.join(lines))
         known = u.get('known', [])
         bottom = []
@@ -409,7 +418,9 @@ class View:
             if interactive_geometry:
                 self.draw_toolbar(rect)
         else:
-            self.text(rect, self.task + '\n' + self.label + '\n' + label + ' (C: next view)')
+            self.text(rect, self.task + '\n' + self.label + '\n' + label + ' (C: next view)' + ('' if self.contrast is None else '\nContrastFlow: %s (F)' % ('ON' if self.contrast else 'off')))
+            if interactive_geometry:
+                self.draw_toolbar(rect)
         others = [v for i, v in enumerate(self.views) if i != main]
         side = max(80, min(int(rect.height * 0.34), int(rect.width * 0.3)))
         gap, edge = 10, 3
@@ -420,7 +431,7 @@ class View:
             box = mujoco.MjrRect(x, y, side, side)
             self.render_view(cam, box)
             self.text(box, name)
-        if self.ui is not None and not interactive_geometry:
+        if not interactive_geometry:
             self.draw_toolbar(rect)
 
     def snapshot(self, path):
@@ -612,6 +623,8 @@ class View:
             send(t='toggle')
         elif name == 'stop':
             send(t='stop')
+        elif name == 'contrast':
+            send(t='contrast')
 
     def on_button(self, win, button, action, mods):
         self.input_time = time.time()
@@ -620,9 +633,13 @@ class View:
             self.buttons.add(button)
         else:
             self.buttons.discard(button)
-        if self.ui is None or self.model is None or button != glfw.MOUSE_BUTTON_LEFT:
+        if self.model is None or button != glfw.MOUSE_BUTTON_LEFT:
             return
         px, py = self.fb_point(*self.cursor)
+        if self.ui is None:            # plain live view: only the ContrastFlow button
+            if action == glfw.PRESS and self.toolbar_hit(px, py) == 'contrast':
+                send(t='contrast')
+            return
         if action == glfw.PRESS:
             self.press = (px, py)
             name = self.toolbar_hit(px, py)
@@ -725,6 +742,8 @@ class View:
             send(t='same')  # interactive: the current layout again
         elif key == glfw.KEY_C:
             self.main = (self.main + 1) % len(self.views)
+        elif key == glfw.KEY_F and self.contrast is not None:
+            send(t='contrast')
         if self.ui is None:
             return
         if key in (glfw.KEY_T, glfw.KEY_ENTER, glfw.KEY_KP_ENTER):
@@ -785,7 +804,7 @@ def script_runner(view, lines, snapdir):
         view.on_button(view.win, glfw.MOUSE_BUTTON_LEFT, glfw.RELEASE, 0)
 
     keys = {'T': glfw.KEY_T, 'ENTER': glfw.KEY_ENTER, 'SPACE': glfw.KEY_SPACE, 'S': glfw.KEY_S, 'Q': glfw.KEY_Q, 'W': glfw.KEY_W,
-            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'A': glfw.KEY_A, 'R': glfw.KEY_R, 'V': glfw.KEY_V, 'C': glfw.KEY_C, 'ESCAPE': glfw.KEY_ESCAPE}
+            'E': glfw.KEY_E, 'N': glfw.KEY_N, 'L': glfw.KEY_L, 'A': glfw.KEY_A, 'R': glfw.KEY_R, 'V': glfw.KEY_V, 'C': glfw.KEY_C, 'F': glfw.KEY_F, 'ESCAPE': glfw.KEY_ESCAPE}
     for raw in lines:
         line = raw.strip()
         if not line or line.startswith('#'):
@@ -793,7 +812,7 @@ def script_runner(view, lines, snapdir):
         print('viewer script: %s' % line, file=sys.stderr, flush=True)
         op, _, rest = line.partition(' ')
         args = rest.split()
-        while view.model is None or view.rect is None or view.ui is None:
+        while view.model is None or view.rect is None or (view.ui is None and view.contrast is None):
             yield
         if op == 'wait_ui':
             yield from wait(lambda: ui().get('mode') == args[0], float(args[1]) if len(args) > 1 else 600)
@@ -902,6 +921,8 @@ def main():
         dirty = False
         if ui is not None and ui is not shown_ui:
             view.ui, shown_ui, dirty = ui, ui, True
+        if latest['contrast'] != view.contrast:
+            view.contrast, dirty = latest['contrast'], True
         if state_msg is not None and state_msg is not shown_state:
             view.set_state(state_msg)
             shown_state = state_msg
