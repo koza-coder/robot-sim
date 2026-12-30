@@ -130,6 +130,10 @@ def main():
         if not os.path.exists(J(folder, 'tokenizer_config.json')):
             fail('tokenizer files missing in %s: launcher, tab Models, select the model, Download selected (fetches only the missing files)' % folder)
         extra = ['--tokenizer', folder, '--stats-json', J(folder, 'dataset_statistics.json')]
+    # fewer noise steps than the model's own number (10, 10, 32), one episode per LIBERO task on an MTT S80: pi0.5 solved 14 of 15 (13 with 10), SmolVLA 15 of 20 (11 with 10), Evo-1 15 of 15 (15 with 32, 13 with 8)
+    steps = {'pi05': '2', 'smolvla': '2', 'evo1': '16'}.get(a.arch)
+    if steps and not (a.arch == 'pi05' and E.get('ROBOT_SIM_CONTRAST') == '1'):  # with ContrastFlow pi0.5 solved 5 of 5 with 10 steps, 4 of 5 with 2
+        E.setdefault('VLA_NUM_STEPS', steps)
     limit = a.max_steps or (300 if inter else 500)  # 500 = vla.cpp's LIBERO limit; NVIDIA's own GR00T evaluation uses 720
     say('model %s, libero_%s task %d, layout %d, replay %d, noise steps %s, step limit %d, model on the %s' % (model, suite, a.task, a.start, a.replay, E.get('VLA_NUM_STEPS') or 'model default', limit, 'CPU' if E.get('VLA_DEVICE') == 'cpu' else 'GPU'))
     E.update(LIBERO_CONFIG_PATH=J(ROOT, 'libero-pro-config' if pro else 'libero-config'), ROBOT_SIM_PRO='1' if pro else '0', MUJOCO_GL='wgl' if WIN else 'egl', PYTHONUTF8='1', PYTHONUNBUFFERED='1',
