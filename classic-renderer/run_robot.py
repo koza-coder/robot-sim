@@ -32,7 +32,8 @@ def say(t):
 def kill(p):
     if p and p.poll() is None:
         if WIN:
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, creationflags=HIDE)
+            if subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True, creationflags=HIDE).returncode:
+                p.kill()  # some Windows accounts may not run taskkill ("Access denied"): end at least the process itself
         else:
             p.kill()
         try:
