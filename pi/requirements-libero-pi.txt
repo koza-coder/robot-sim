@@ -103,3 +103,5 @@ urllib3==2.8.1
 wrapt==2.5.2
 xxhash==4.1.0
 yarl==1.25.1
+
+sentencepiece==0.2.1

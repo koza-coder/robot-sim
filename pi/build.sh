@@ -12,6 +12,9 @@ if [ ! -f "$W/patched" ]; then
   curl -fsL -o "$W/vla.cpp/src/serving/stb_image.h" https://raw.githubusercontent.com/koza-coder/llama.cpp-directx12/v0.8.1/vendor/stb/stb_image.h
   echo "dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020  $W/vla.cpp/src/serving/stb_image.h" | sha256sum -c -
   touch "$W/patched"
+if ! git -C "$W/vla.cpp" apply --reverse --check "$R/build/contrastflow.patch" 2>/dev/null; then
+  git -C "$W/vla.cpp" apply "$R/build/contrastflow.patch"
+fi
 fi
 cmake -G Ninja -S "$W/vla.cpp" -B "$W/b" -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_SOURCE_DIR_LLAMA="$W/llama.cpp" -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DVLA_LLAMA_TAG=v1.0.0 \
   -DVLA_COMPILED=OFF -DVLA_BUILD_SERVER=ON -DVLA_SPM=OFF -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=ON

@@ -137,6 +137,13 @@ def main():
     if a.view:
         E['ROBOT_SIM_VIEWER'] = '1'
     py = J(ROOT, '.venv', 'Scripts', 'python.exe') if WIN else J(ROOT, '.venv', 'bin', 'python'); out = J(ROOT, 'outputs', ('interactive-' if inter else '') + stamp); addr = ['--vla-addr', 'tcp://127.0.0.1:5555']
+    if a.arch == 'pi05':
+        tokenizer = J(ROOT, 'pi05-tokenizer')
+        stats = J(tokenizer, 'stats.json')
+        if not all(os.path.isfile(J(tokenizer, name)) for name in ('tokenizer.json', 'tokenizer_config.json', 'stats.json')):
+            say('Preparing the public pi0.5 tokenizer and LIBERO statistics')
+            subprocess.run([py, J(ROOT, 'setup', 'pi05.py'), tokenizer], check=True, creationflags=HIDE)
+        extra = ['--tokenizer', tokenizer, '--stats-json', stats]
     stop_leftovers(); server = start_server(model, J(logs, 'server-%s.log' % stamp)); clog = J(logs, 'client-%s.log' % stamp); client = None; rate = None; late = []
     try:
         if inter:

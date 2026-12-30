@@ -1,0 +1,262 @@
+--- a/src/serving/vla.proto
++++ b/src/serving/vla.proto
+@@ -34,6 +34,8 @@
+
+   // Real-Time Chunking guidance; omit (or send no prev_chunk) for none.
+   RtcGuidance rtc = 9;
++  // pi0.5 ContrastFlow strength. Zero or omitted disables the second pass.
++  optional float contrast = 10;
+ }
+
+ // Inpaints the new chunk onto the unexecuted tail of the previous one, as
+--- a/src/model.h
++++ b/src/model.h
+@@ -190,6 +190,7 @@
+
+     /// Optional Real-Time Chunking guidance; null for none.
+     const RtcParams* rtc              = nullptr;
++    float contrast = 0.f; ///< pi0.5 ContrastFlow strength for this prediction.
+ };
+
+ /**
+--- a/src/serving/server.cpp
++++ b/src/serving/server.cpp
+@@ -228,6 +228,7 @@
+
+     std::vector<int32_t> lang_tokens;
+     std::vector<float>   state;
++    float contrast = 0.f;
+     std::vector<float>   noise;
+     std::vector<int32_t> attn_mask;
+
+@@ -265,6 +266,11 @@
+                       req.state_size(), (long long) cfg.max_state_dim);
+         return buf;
+     }
++    if (!std::isfinite(req.contrast()) || req.contrast() < 0.f || req.contrast() > 2.f) {
++        return "contrast must be finite and between 0 and 2";
++    }
++    job.contrast = req.contrast();
++
+     const int expected_noise_n = int(cfg.n_suffix*cfg.max_action_dim);
+     if (req.noise_size() != 0 && req.noise_size() != expected_noise_n) {
+         std::snprintf(buf, sizeof(buf), "noise length %d != 0 or %d (chunk_size * action_dim)",
+@@ -634,6 +640,7 @@
+             in.lang_tokens      = job.lang_tokens.data();
+             in.n_lang           = static_cast<int>(job.lang_tokens.size());
+             in.state            = job.state.data();
++            in.contrast         = job.contrast;
+             in.noise            = job.noise.empty() ? nullptr : job.noise.data();
+             in.attention_mask   = job.attn_mask.empty() ? nullptr : job.attn_mask.data();
+             in.attention_mask_n = static_cast<int>(job.attn_mask.size());
+--- a/src/models/pi05.cpp
++++ b/src/models/pi05.cpp
+@@ -102,8 +102,9 @@
+
+     struct MainKey {
+         int64_t n_img=-1, n_lang=-1, nsteps=-1; bool rtc=false;
++        float contrast=0.f;
+         bool operator==(const MainKey & o) const {
+-            return n_img==o.n_img && n_lang==o.n_lang && nsteps==o.nsteps && rtc==o.rtc;
++            return contrast==o.contrast && n_img==o.n_img && n_lang==o.n_lang && nsteps==o.nsteps && rtc==o.rtc;
+         }
+     };
+     struct MainIO {
+@@ -114,9 +115,13 @@
+         std::vector<ggml_tensor *> t_view_rows;
+         ggml_tensor *t_x0=nullptr,*t_suffix_pos=nullptr,*x_final=nullptr;
+         ggml_tensor *t_prefix_mask=nullptr,*t_suffix_mask=nullptr;  // lang_bucket only
++        ggml_tensor *t_keep=nullptr;  // ContrastFlow: 0 for the picture parts left out
+         RtcIO rtc;
+     };
+     graph_cache<MainKey, MainIO> main_graph;
++    struct AttnIO { ggml_tensor * x = nullptr, * pos = nullptr, * q = nullptr, * k = nullptr; };   // ContrastFlow: one layer's queries and keys
++    graph_cache<int64_t, AttnIO> attn_graph;
++    bool attended_parts(ggml_tensor * t_prefix, int64_t n_img, int64_t n_prefix, const std::vector<int32_t> & ids, std::vector<int64_t> & parts);
+     // Opened once at load: reopening per predict re-parses the whole GGUF header.
+     gguf_reader           io{"pi05"};
+     ggml_type             matmul_type = GGML_TYPE_BF16;
+@@ -763,6 +768,102 @@
+     return ok;
+ }
+
++// ContrastFlow: attention of the instruction words to the picture parts at layer 12, mean over the heads and words; per camera the
++// positions that are always bright are cleared, single bright parts take the mean of their neighbours, two blurs, strongest 15 %.
++// Limits, order and fixed positions (those of at least two LIBERO-PRO suites) as in the authors' code.
++static std::vector<int64_t> contrast_top(std::vector<float> a, const std::vector<int> & fixed) {
++    const int g = 16;
++    auto sum  = [](const std::vector<float> & x) { float s = 0.f; for (float v : x) s += v; return std::max(s, 1e-12f); };
++    auto fit  = [&](std::vector<float> & x, float total) { const float f = total/sum(x); for (float & v : x) v *= f; };
++    auto conv = [&](const std::vector<float> & x, int d, auto weight, bool count) {
++        std::vector<float> o(x.size());
++        for (int r=0; r<g; ++r) for (int c=0; c<g; ++c) {
++            float s = 0.f, n = 0.f;
++            for (int y=-d; y<=d; ++y) for (int z=-d; z<=d; ++z)
++                if (r+y >= 0 && r+y < g && c+z >= 0 && c+z < g) { s += weight(y, z)*x[(r+y)*g+c+z]; n += weight(y, z); }
++            o[r*g+c] = count ? s/std::max(n, 1.f) : s;
++        }
++        return o;
++    };
++    auto around = [&](const std::vector<float> & x) { return conv(x, 1, [](int y, int z) { return y || z ? 1.f : 0.f; }, true); };
++    const float total = sum(a);
++    for (int i : fixed) a[i] = 0.f;
++    fit(a, total);
++    for (int round=0; round<15; ++round) {
++        const std::vector<float> nb = around(a);
++        bool peak = false;
++        const float t = sum(a);
++        std::vector<float> b = a;
++        for (int i=0; i<g*g; ++i) { peak = peak || a[i] > 3.f*std::max(nb[i], 1e-12f); if (a[i] > 2.f*std::max(nb[i], 1e-12f)) b[i] = nb[i]; }
++        if (!peak) break;
++        a = b; fit(a, t);
++    }
++    const float e1 = std::exp(-1.f/1.28f), k = 1.f/(1.f+4.f*e1+4.f*e1*e1);   // 3 x 3 Gauss, sigma 0.8
++    a = conv(a, 1, [&](int y, int z) { return k*(y ? e1 : 1.f)*(z ? e1 : 1.f); }, false);
++    a = conv(a, 2, [](int, int) { return 1.f/25.f; }, false);
++    std::vector<float> o = a;
++    std::sort(o.begin(), o.end());
++    const float limit = o[216] + 0.75f*(o[217]-o[216]);   // 85 % point of 256 values
++    std::vector<int64_t> hit;
++    for (int i=0; i<g*g; ++i) if (a[i] >= limit) hit.push_back(i);
++    return hit;
++}
++
++bool Pi05ModelArch::attended_parts(ggml_tensor * t_prefix, int64_t n_img, int64_t n_prefix, const std::vector<int32_t> & ids, std::vector<int64_t> & parts) {
++    const int64_t hd = cfg.head_dim, nq = cfg.n_q_heads;
++    const int layer = 12;
++    if (cfg.n_layers <= layer || cfg.n_kv_heads != 1 || vis.n_tokens != 256 || !pl.blk[layer].Wq || !pl.blk[layer].Wk) { std::fprintf(stderr, "vla(pi05): ContrastFlow does not know this file\n"); return false; }
++    if (!attn_graph.ensure(backend, n_prefix, ggml_tensor_overhead()*2048 + ggml_graph_overhead_custom(2048, false), [&](ggml_context * C, AttnIO & a) -> ggml_cgraph * {
++            a.x   = ggml_new_tensor_2d(C, GGML_TYPE_F32, t_prefix->ne[0], n_prefix); ggml_set_input(a.x);
++            a.pos = ggml_new_tensor_1d(C, GGML_TYPE_I32, n_prefix);                  ggml_set_input(a.pos);
++            ggml_tensor * h = as_type(C, a.x, act_type), * k = nullptr, * v = nullptr;
++            for (int i=0; i<layer; ++i) h = gemma_layer(C, pl.blk[i], h, a.pos, cfg, n_prefix, nullptr, nullptr, nullptr, &k, &v, act_type, use_flash_attention());
++            const GemmaLayerW & w = pl.blk[layer];
++            ggml_tensor * x = rms_norm(C, h, w.ln_in, cfg.rms_eps);
++            auto turned = [&](ggml_tensor * m, int64_t heads) {
++                return ggml_rope_ext(C, ggml_reshape_3d(C, as_type(C, mm_act(C, m, x, act_type), GGML_TYPE_F32), hd, heads, n_prefix), a.pos, nullptr, (int) hd, GGML_ROPE_TYPE_NEOX, 0, cfg.rope_freq_base, 1.f, 0.f, 1.f, 32.f, 1.f);
++            };
++            a.q = turned(w.Wq, nq); a.k = turned(w.Wk, 1);
++            ggml_set_output(a.q); ggml_set_output(a.k);
++            ggml_cgraph * g = ggml_new_graph_custom(C, 2048, false);
++            ggml_build_forward_expand(g, a.q); ggml_build_forward_expand(g, a.k);
++            return g;
++        })) return false;
++    AttnIO & a = attn_graph.io();
++    std::vector<int32_t> pp((size_t) n_prefix); for (size_t i=0; i<pp.size(); ++i) pp[i] = (int32_t) i;
++    ggml_backend_tensor_copy(t_prefix, a.x);
++    ggml_backend_tensor_set(a.pos, pp.data(), 0, ggml_nbytes(a.pos));
++    graph_unique_names(attn_graph.graph());
++    if (ggml_backend_graph_compute(backend, attn_graph.graph()) != GGML_STATUS_SUCCESS) return false;
++    std::vector<float> q((size_t) (hd*nq*n_prefix)), k((size_t) (hd*n_prefix)), mean((size_t) n_img, 0.f), row((size_t) n_prefix);
++    ggml_backend_tensor_get(a.q, q.data(), 0, q.size()*sizeof(float));
++    ggml_backend_tensor_get(a.k, k.data(), 0, k.size()*sizeof(float));
++    bool state = false;   // the numbers between "State:" and ";" are not words of the instruction
++    for (size_t t=0; t<ids.size(); ++t) {
++        if (state && ids[t] == 235289) state = false;
++        const bool skip = state || ids[t] <= 2 || ids[t] == 108;
++        if (ids[t] == 3040) state = true;
++        if (skip) continue;
++        for (int64_t hq=0; hq<nq; ++hq) {
++            const float * qv = q.data() + ((n_img+(int64_t) t)*nq+hq)*hd;
++            float top = -INFINITY, sum = 0.f;
++            for (int64_t j=0; j<n_prefix; ++j) {
++                float dot = 0.f;
++                for (int64_t d=0; d<hd; ++d) dot += qv[d]*k[(size_t) (j*hd+d)];
++                row[(size_t) j] = dot/std::sqrt((float) hd);
++                top = std::max(top, row[(size_t) j]);
++            }
++            for (float & r : row) { r = std::exp(r-top); sum += r; }
++            for (int64_t j=0; j<n_img; ++j) mean[(size_t) j] += row[(size_t) j]/sum;
++        }
++    }
++    static const std::vector<int> fixed[2] = { {1, 13, 31, 32, 47, 48, 160, 193, 223, 225, 243, 253}, {1, 13, 31, 48, 95, 193, 204, 225, 231, 251, 253} };
++    for (int64_t v=0; v<n_img/256; ++v)
++        for (int64_t i : contrast_top({mean.begin()+v*256, mean.begin()+(v+1)*256}, fixed[v > 0])) parts.push_back(v*256+i);
++    if (env_flag("VLA_CONTRAST_LOG")) { std::printf("CONTRAST-PARTS"); for (int64_t i : parts) std::printf(" %d", (int) i); std::printf("\n"); }
++    return true;
++}
++
+ std::vector<float> Pi05ModelArch::predict(const Inputs& in) {
+     using clk = std::chrono::high_resolution_clock;
+     const auto t0 = clk::now();
+@@ -822,9 +923,12 @@
+         return {};
+     rtc_graph = rtc_graph || rtc.active;
+
+-    // Prefix + expert graph depends only on the token counts and step count.
+-    const MainKey mkey{ n_img_tokens, n_lang_g, num_steps, rtc_graph };
+-    const size_t max_nodes = (size_t) 64*n_layers*(num_steps+1) + 1024;
++    const float contrast = in.contrast;
++    std::vector<int64_t> parts;
++    if ((contrast != 0.f) && (kv_inplace || fq_fast || padded)) { std::fprintf(stderr, "vla(pi05): ContrastFlow does not work with this backend or file\n"); return {}; }
++    MainKey mkey{ n_img_tokens, n_lang_g, num_steps, rtc_graph };
++    mkey.contrast = contrast;
++    const size_t max_nodes = (size_t) (contrast != 0.f ? 128 : 64)*n_layers*(num_steps+1) + 1024;
+     const bool built = main_graph.ensure(backend, mkey,
+                                          ggml_tensor_overhead()*max_nodes + ggml_graph_overhead_custom(max_nodes, false),
+                                          [&](ggml_context * C, MainIO & gio) -> ggml_cgraph * {
+@@ -840,9 +944,15 @@
+     ggml_tensor * t_x0        = ggml_new_tensor_2d(C, GGML_TYPE_F32, max_ad, chunk);           ggml_set_input(t_x0);
+     ggml_tensor * t_suffix_pos= ggml_new_tensor_1d(C, GGML_TYPE_I32, n_suf);                   ggml_set_input(t_suffix_pos);
+
++    ggml_tensor * prefix_kept = nullptr;
++    gio.t_keep = nullptr;
++    if (contrast != 0.f) {
++        gio.t_keep = ggml_new_tensor_2d(C, GGML_TYPE_F32, 1, n_prefix_g); ggml_set_input(gio.t_keep);
++        prefix_kept = as_type(C, ggml_mul(C, t_prefix, gio.t_keep), act_type);
++    }
+     ggml_tensor * prefix_embs = as_type(C, t_prefix, act_type);
+
+-    std::vector<ggml_tensor *> cK(n_layers), cV(n_layers);
++    std::vector<ggml_tensor *> cK(n_layers), cV(n_layers), nK(n_layers), nV(n_layers);
+     std::vector<KvSlot>        kv(kv_inplace ? n_layers : 0);
+     for (KvSlot & sl : kv) {
+         // Leaves the allocator places up front; output-flagged so it never
+@@ -864,6 +974,11 @@
+                                 kv_inplace ? &kv[i] : nullptr);
+         }
+         (void) h;
++        if (contrast != 0.f) {
++            h = prefix_kept;
++            for (int64_t i=0; i<n_layers; ++i)
++                h = gemma_layer(C, pl.blk[i], h, t_prefix_pos, cfg, n_prefix_g, nullptr, nullptr, nullptr, &nK[i], &nV[i], act_type, use_flash_attention());
++        }
+     }
+     // fq_fast: the expert reads the prefix K/V as F16, cast here once per layer
+     // (or packed so already by fq_rope_pack), not concatenated every step.
+@@ -889,6 +1004,7 @@
+         };
+
+         ggml_tensor * h = ggml_add(C, ggml_mul_mat(C, W_ain, x_t), b_ain);
++        ggml_tensor * hn = contrast != 0.f && step > 0 ? h : nullptr;   // the first step stays as it is, as in the paper
+         for (int64_t i=0; i<n_layers; ++i) {
+             FqExpertIn fqx;
+             if (kv16) {
+@@ -903,6 +1019,14 @@
+
+         ggml_tensor * h_final = build_adarms(C, h, mod(2*n_layers), hidden_ex, cfg.rms_eps, nullptr);
+         ggml_tensor * v_t = ggml_add(C, ggml_mul_mat(C, W_aout, h_final), b_aout);
++        if (hn) {
++            for (int64_t i=0; i<n_layers; ++i)
++                hn = build_expert_layer(C, ex_layers[i], hn, t_suffix_pos, mod(2*i), mod(2*i+1), cfg, n_suf, nK[i], nV[i], nullptr, act_type,
++                                        fused_ew ? &adarms_spec : nullptr, fused_ew ? &gateres_spec : nullptr, nullptr, nullptr);
++            hn = build_adarms(C, hn, mod(2*n_layers), hidden_ex, cfg.rms_eps, nullptr);
++            ggml_tensor * v_n = ggml_add(C, ggml_mul_mat(C, W_aout, hn), b_aout);
++            v_t = ggml_sub(C, ggml_scale(C, v_t, 1.f+contrast), ggml_scale(C, v_n, contrast));
++        }
+         if (rtc_graph)
+             v_t = rtc_guide(C, gio.rtc, step, x_t, v_t, -(float) (1.0 + (double) step * (-1.0 / (double) num_steps)));
+         x_t = ggml_add(C, x_t, ggml_scale(C, v_t, dt));
+@@ -970,6 +1094,12 @@
+         std::vector<int32_t> sp(n_suf);    for (int64_t i=0; i<n_suf; ++i)    sp[i] = (int32_t) (n_prefix+i);
+         ggml_backend_tensor_set(t_suffix_pos, sp.data(), 0, ggml_nbytes(t_suffix_pos));
+     }
++    if (contrast != 0.f && !attended_parts(t_prefix, n_img_tokens, n_prefix, lang_ids, parts)) return {};
++    if (gio.t_keep) {
++        std::vector<float> keep((size_t) n_prefix_g, 1.f);
++        for (int64_t i : parts) keep[(size_t) i] = 0.f;
++        ggml_backend_tensor_set(gio.t_keep, keep.data(), 0, ggml_nbytes(gio.t_keep));
++    }
+     if (padded) {
+         const float NEG = -INFINITY;
+         std::vector<float> pm((size_t) n_prefix_g * n_prefix_g, 0.0f);

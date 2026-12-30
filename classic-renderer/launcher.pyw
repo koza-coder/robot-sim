@@ -116,6 +116,7 @@ class App:
         self.noise = tk.IntVar(value=s.get('noise', 0))  # 0 = the model's own number (SmolVLA 10, Evo-1 32)
         self.after = tk.IntVar(value=s.get('after', 0))
         self.view = tk.BooleanVar(value=s.get('view', True))
+        self.contrast = tk.BooleanVar(value=s.get('contrast', False))
         self.record = tk.BooleanVar(value=s.get('record', False))
         self.cpu = tk.BooleanVar(value=False)  # not remembered: a CPU run is a one-off reference check
         self.phys = tk.BooleanVar(value=s.get('phys', False))
@@ -123,6 +124,7 @@ class App:
                 ('Layout (0-49)', ttk.Spinbox(f, from_=0, to=49, textvariable=self.start, width=6)),
                 ('Replay (steps per model answer)', ttk.Spinbox(f, from_=1, to=50, textvariable=self.replay, width=6)),
                 ('Noise steps per answer (0 = default)', ttk.Spinbox(f, from_=0, to=100, textvariable=self.noise, width=6))]
+        rows += [('', ttk.Checkbutton(f, text='ContrastFlow (pi0.5 only, slower, F in viewer)', variable=self.contrast))]
         self.ep_widgets = [ttk.Spinbox(f, from_=1, to=50, textvariable=self.episodes, width=6),
                            ttk.Spinbox(f, from_=100, to=1500, increment=20, textvariable=self.ep_steps, width=6),
                            ttk.Checkbutton(f, text='show the 3D window', variable=self.view)]
@@ -335,12 +337,13 @@ class App:
             self.say('FAILED: LIBERO-PRO is not installed; use Add packages\n')
             return
         json.dump({'mode': self.mode.get(), 'suite': suite, 'change': change, 'task': task, 'model': name, 'start': start, 'episodes': eps,
-                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'noise': noise, 'after': after, 'view': self.view.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+                   'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'noise': noise, 'after': after, 'view': self.view.get(), 'contrast': self.contrast.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
         env = dict(os.environ)
         if self.cpu.get():
             env['VLA_DEVICE'] = 'cpu'  # vla-server: skip the D3D12 GPU, ggml CPU backend only
         if noise:
             env['VLA_NUM_STEPS'] = str(noise)  # vla-server: fewer passes of the action part (SmolVLA, Evo-1, pi0.5, GR00T); the other models ignore it
+        env['ROBOT_SIM_CONTRAST'] = '1' if self.contrast.get() else '0'
         if self.phys.get():
             env['ROBOT_SIM_PHYS'] = '1'  # run_robot.py: VLA_N_THREADS = cores, affinity = one logical processor per core
         if self.mode.get() == 'interactive':
