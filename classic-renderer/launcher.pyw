@@ -113,7 +113,7 @@ class App:
         self.steps = tk.IntVar(value=s.get('steps', 300))
         self.ep_steps = tk.IntVar(value=s.get('ep_steps', 500))  # 500 = vla.cpp's LIBERO limit; NVIDIA's GR00T eval uses 720
         self.replay = tk.IntVar(value=0)  # set from the model (its default) in model_changed
-        self.noise = tk.IntVar(value=s.get('noise', 0))  # 0 = the model's own number (SmolVLA 10, Evo-1 32)
+        self.noise = tk.IntVar(value=s.get('noise', 0))  # 0 = run_robot.py's number (SmolVLA 2, pi0.5 2, Evo-1 16), else the model's own
         self.after = tk.IntVar(value=s.get('after', 0))
         self.view = tk.BooleanVar(value=s.get('view', True))
         self.contrast = tk.BooleanVar(value=s.get('contrast', False))
