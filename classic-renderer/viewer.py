@@ -374,6 +374,8 @@ class View:
         lines = ['scene: ' + u.get('scene', self.task) + '   auto reset: ' + ('ON' if u.get('auto_reset') else 'off') + ' (A)']
         cmd = u.get('command', '')
         lines.append('robot task: ' + (cmd or '(none: press T and type one, or pick 1-9)'))
+        if u.get('tip'):
+            lines.append('! other words than TurboVLA knows; closest: ' + u['tip'])
         state = mode.upper()
         if mode != 'idle' or u.get('step'):
             state += '   step %d / %d' % (u.get('step', 0), u.get('max_steps', 0))

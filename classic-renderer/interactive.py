@@ -7,7 +7,7 @@
 # Commands can also be typed into this console: plain text = a command; /pause /resume /stop /reset /scene /layout /auto /quit.
 # usage: python interactive.py [--suite goal] [--task 0] [--start 0] [--vla-addr tcp://127.0.0.1:5555] [--max-steps 300]
 #                              [--replay 10] [--video DIR]
-import argparse, json, os, pickle, queue, subprocess, sys, tempfile, threading, time
+import argparse, difflib, json, os, pickle, queue, re, subprocess, sys, tempfile, threading, time
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(here)  # install root (this file sits in classic-renderer)
 sys.path.insert(0, os.path.join(root, 'setup'))
@@ -28,6 +28,12 @@ if os.environ.get('ROBOT_SIM_N16_MODEL'):  # GR00T N1.6: 224 or 252 px, from the
 
 def log(text):
     print('%s %s' % (time.strftime('%H:%M:%S'), text), flush=True)
+
+
+def closest(text, known):  # the known command that shares most words with the text
+    words = lambda t: set(re.findall('[a-z]+', t.lower())) - {'the', 'a', 'and', 'it', 'of', 'to'}
+    w = words(text)
+    return max(known, key=lambda k: (2 * len(w & words(k)) / (len(w) + len(words(k)) or 1), difflib.SequenceMatcher(None, text.lower(), k.lower()).ratio()))
 
 
 def flat_names(d):
@@ -105,8 +111,9 @@ class Session:
         self.env = None
         self.mode, self.command, self.goal, self.step, self.result, self.ms = 'idle', '', None, 0, '', 0.0
         self.replan = False
+        self.tip = None                        # TurboVLA: the closest known command when the typed one is worded differently
         self.hold, self.after_left = None, 0   # after a DONE: hold action and steps still to run (--after)
-        self.auto_reset, self.used = a.auto_reset, False   # used = a command ran since the last reset
+        self.auto_reset, self.used = a.auto_reset or a.arch in ('turbovla', 'smolvla', 'pi05', 'evo1'), False   # used = a command ran since the last reset
         self.sent = None                       # the instruction the model got last (logged when it changes)
         self.n_scene = 0                       # --video: scenes opened so far (one folder each, never overwritten)
         self.t_model = self.t_rest = 0.0
@@ -184,7 +191,7 @@ class Session:
             self.view.send(('contrast', contrast.state['on']))
         self.view.send(('ui', {'mode': self.mode, 'command': self.command, 'step': self.step, 'max_steps': self.a.max_steps,
                                'ms': self.ms, 'result': self.result, 'known': list(self.known), 'goal_known': self.goal is not None,
-                               'auto_reset': self.auto_reset,
+                               'auto_reset': self.auto_reset, 'tip': self.tip,
                                'scene': '%s %d, layout %d' % (self.suite.replace('libero_', ''), self.task, self.env.init_state_id - 1)}))
 
     # ---- requests
@@ -209,6 +216,9 @@ class Session:
             self.step, self.result, self.ms, self.mode, self.replan = 0, '', 0.0, 'running', False
             self.t_model = self.t_rest = 0.0
             log('command: "%s" (%s)' % (self.command, 'known: LIBERO checks DONE' if self.goal else 'free text: no DONE check, stop it yourself'))
+            self.tip = closest(text, self.known) if not match and self.known and self.a.arch == 'turbovla' else None
+            if self.tip:
+                log('tip: TurboVLA often does something else when a command is worded differently. Closest known command: "%s"' % self.tip)
         elif t == 'toggle':
             want = m.get('want')
             if self.mode == 'running' and want != 'resume':
@@ -379,7 +389,7 @@ def main():
     p.add_argument('--replay', type=int, default=10, help='actions used from each model answer (default 10)')
     p.add_argument('--timeout', type=int, default=300, help='seconds to wait for one model answer (default 300)')
     p.add_argument('--after', type=int, default=0, help='extra steps after a DONE: arm holds still, the scene settles (default 0)')
-    p.add_argument('--auto-reset', action='store_true', help='reset the layout before each new command (key A switches it)')
+    p.add_argument('--auto-reset', action='store_true', help='reset the layout before each new command (key A switches it; always on at the start with TurboVLA, SmolVLA, pi0.5 and Evo-1)')
     p.add_argument('--video', default=None, help='folder for the session videos: one mp4 per command, robot camera views (optional)')
     p.add_argument('--viewer-log', default=None)
     a = p.parse_args()
