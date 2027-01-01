@@ -6,11 +6,11 @@ Runs a vision-language-action (VLA) robot policy in closed loop in the [LIBERO](
 - **Policy server:** `vla-server.exe` from [vla.cpp](https://github.com/VinRobotics/vla.cpp), built with the Direct3D 12 backend of [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12). It runs on any D3D12 GPU: no CUDA, no Vulkan, no WSL.
 - **Link:** vla.cpp's own LIBERO client. It sends camera images and robot state to the server over ZeroMQ on 127.0.0.1:5555 and gets back actions.
 
-Status: v0.16.1: pi0.5 uses its own 10 noise steps again on long tasks (sets 10 and 90), where 2 steps solved fewer of them; the robot server is also stopped when Windows refuses `taskkill`. v0.16.0: faster pi0.5, SmolVLA and Evo-1 through fewer noise steps per answer, see "Noise steps per answer" and the results table; the server is unchanged. v0.15.0 adds optional ContrastFlow for pi0.5 and a public tokenizer. When upgrading, select LIBERO in setup to install SentencePiece. v0.14.0 (faster SmolVLA, Evo-1, Octo-Small and TurboVLA: SmolVLA 584 instead of 774 ms per answer on a Moore Threads MTT S80. Now on llama.cpp-directx12 v0.14.0. The robot server ran LIBERO episodes on that GPU; the setup program itself has **not yet been run on a real Windows PC**. v0.13.0: faster SmolVLA, 774 instead of 891 ms per answer on the MTT S80. v0.12.0: Windows setup program: one .exe with a normal installer window instead of batch and PowerShell files, see "Quick start". v0.11.0: Raspberry Pi 5 package: VLABench table tasks, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.10.0: Raspberry Pi 5 package: RoboCasa kitchens. v0.9.1: Raspberry Pi 5 package: LIBERO and LIBERO-PRO, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.9.0: LIBERO-PRO: the LIBERO tasks with one thing changed, see "LIBERO-PRO". v0.8.1: package for the Raspberry Pi 5, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.8.0 zip there. v0.8.0: two more simulators, gym-aloha and Meta-World, see "Other simulators"; played on a Raspberry Pi 5 only, **their Windows setup has not been run on Windows yet**. v0.7.0: new robot server: vla.cpp ed9d038e9, that is v1.0.0 and later fixes, on llama.cpp-directx12 v0.12.0, upstream llama.cpp db5c03862; checked with robot episodes on a Raspberry Pi 5 CPU only, **not tested on Windows or on a GPU**, the last GPU-tested version is v0.6.1; the simulator setup and the scripts are unchanged. Updating from v0.6.x: unpack over it, no new setup. v0.6.2: GR00T N1.6: a converter makes a 252 px copy of the downloaded 224 px model, as its checkpoint was trained; checked on a Raspberry Pi 5 only, **not yet run with a robot episode or on a GPU**; everything else as v0.6.1. Updating from v0.6.1: unpack over it, no new setup. v0.6.1: launcher: Models tab downloads the models from pinned Hugging Face versions, resumes stopped downloads and checks sha256; new model GR00T N1.7, NVIDIA's own LIBERO-10 model, 5/5 on LIBERO-10 task 0 on the MTT S80, about 0.94 s per answer; Replay and Step limit fields; "run the model on the CPU" (reference for the GPU result) and "server on physical CPU cores only" checkboxes; scene sets also show their LIBERO names; GR00T stops with a clear message when its tokenizer files are missing. Updating from v0.6.0: unpack over it, no new setup. v0.6.0: scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; the server of v0.4.0 to v0.6.2 was on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
+Status: v0.17.0: robot server on the graphics files of llama.cpp-directx12 v0.18.0: a rare stop of the graphics driver fixed; `vla-server.exe`, models and noise steps unchanged. v0.16.1: pi0.5 uses its own 10 noise steps again on long tasks (sets 10 and 90), where 2 steps solved fewer of them; the robot server is also stopped when Windows refuses `taskkill`. v0.16.0: faster pi0.5, SmolVLA and Evo-1 through fewer noise steps per answer, see "Noise steps per answer" and the results table; the server is unchanged. v0.15.0 adds optional ContrastFlow for pi0.5 and a public tokenizer. When upgrading, select LIBERO in setup to install SentencePiece. v0.14.0 (faster SmolVLA, Evo-1, Octo-Small and TurboVLA: SmolVLA 584 instead of 774 ms per answer on a Moore Threads MTT S80. Now on llama.cpp-directx12 v0.14.0. The robot server ran LIBERO episodes on that GPU; the setup program itself has **not yet been run on a real Windows PC**. v0.13.0: faster SmolVLA, 774 instead of 891 ms per answer on the MTT S80. v0.12.0: Windows setup program: one .exe with a normal installer window instead of batch and PowerShell files, see "Quick start". v0.11.0: Raspberry Pi 5 package: VLABench table tasks, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.10.0: Raspberry Pi 5 package: RoboCasa kitchens. v0.9.1: Raspberry Pi 5 package: LIBERO and LIBERO-PRO, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.9.0 zip there. v0.9.0: LIBERO-PRO: the LIBERO tasks with one thing changed, see "LIBERO-PRO". v0.8.1: package for the Raspberry Pi 5, see "Raspberry Pi 5"; nothing changed for Windows, use the v0.8.0 zip there. v0.8.0: two more simulators, gym-aloha and Meta-World, see "Other simulators"; played on a Raspberry Pi 5 only, **their Windows setup has not been run on Windows yet**. v0.7.0: new robot server: vla.cpp ed9d038e9, that is v1.0.0 and later fixes, on llama.cpp-directx12 v0.12.0, upstream llama.cpp db5c03862; checked with robot episodes on a Raspberry Pi 5 CPU only, **not tested on Windows or on a GPU**, the last GPU-tested version is v0.6.1; the simulator setup and the scripts are unchanged. Updating from v0.6.x: unpack over it, no new setup. v0.6.2: GR00T N1.6: a converter makes a 252 px copy of the downloaded 224 px model, as its checkpoint was trained; checked on a Raspberry Pi 5 only, **not yet run with a robot episode or on a GPU**; everything else as v0.6.1. Updating from v0.6.1: unpack over it, no new setup. v0.6.1: launcher: Models tab downloads the models from pinned Hugging Face versions, resumes stopped downloads and checks sha256; new model GR00T N1.7, NVIDIA's own LIBERO-10 model, 5/5 on LIBERO-10 task 0 on the MTT S80, about 0.94 s per answer; Replay and Step limit fields; "run the model on the CPU" (reference for the GPU result) and "server on physical CPU cores only" checkboxes; scene sets also show their LIBERO names; GR00T stops with a clear message when its tokenizer files are missing. Updating from v0.6.0: unpack over it, no new setup. v0.6.0: scripts moved: runners in the main folder, the classic renderer in `classic-renderer\`, setup files in `setup\`; setup outputs now go to `setup\`, episode summaries to `logs\`; fix: Watch episodes failed to start the client for every model in v0.5.1 ("A positional parameter cannot be found that accepts argument '+'"); a server left over from a failed run is stopped before the next one starts; GR00T N1.6 5/5 on LIBERO-Object task 0 on the MTT S80. Updating an existing install: unpack over it, then delete the old `.py`/`.ps1`/`.pyw` files from the main folder; no new setup needed. v0.5.1: launcher window `run-gui.bat` instead of the `.bat` arguments; model choice SmolVLA, TurboVLA, pi0.5, GR00T N1.6, Evo-1, Octo in both modes; interactive: R = back to the layout shown, A = auto reset, extra steps after success, video per command; fix: a new command reached the model one answer late. v0.5.0: interactive console: type commands to the robot, pause, move and rotate objects, resume; v0.4.3: after argument: extra video steps after a success; v0.4.2: suite and start arguments for other LIBERO tasks; live 3D view with both robot cameras as pictures in the picture; the server of v0.4.0 to v0.6.2 was on llama.cpp-directx12 v0.9.0, upstream llama.cpp e3473aa5c). Tested on Moore Threads MTT S80 and AMD Radeon AI PRO R9700 (v0.1.0 server). See "Results".
 
 ## Quick start (Windows 10/11, 64-bit)
 
-1. Download `robot-sim-v0.16.1-setup.exe` from the Releases page and start it. It is not signed, so Windows may show "Windows protected your PC": More info, Run anyway. It needs no administrator rights.
+1. Download `robot-sim-v0.17.0-setup.exe` from the Releases page and start it. It is not signed, so Windows may show "Windows protected your PC": More info, Run anyway. It needs no administrator rights.
 2. Tick what you want. LIBERO and the SmolVLA model are ticked; that is enough for a start (about 30-45 min, mostly downloads).
 
    | Package | Disk space, about |
@@ -27,7 +27,7 @@ Status: v0.16.1: pi0.5 uses its own 10 noise steps again on long tasks (sets 10 
 
 **Add packages ...** in the robot-sim window (or in the Start menu) opens the same list later: add a simulator or a model, or continue after a cancelled or failed download. Logs: `logs\setup-*.log`.
 Uninstall: Windows Settings, Apps, robot-sim. It asks whether to delete the models and videos too. Everything is inside the chosen folder; outside it there are only the shortcuts and the entry in the list of installed apps.
-Without windows: `robot-sim-v0.16.1-setup.exe /S /D=D:\robot-sim` installs the ticked standard packages.
+Without windows: `robot-sim-v0.17.0-setup.exe /S /D=D:\robot-sim` installs the ticked standard packages.
 
 An older version from a zip: install into the same folder; the simulator, models and videos stay, the old `.bat` and `.ps1` files are removed.
 
@@ -39,12 +39,12 @@ The **Models** tab downloads the models below: select rows, Download selected. A
 | Model in the launcher | File in `<drive>:\llamacppdx12\models` or `models\` | Notes |
 |---|---|---|
 | SmolVLA | `smolvla-libero.gguf` | default |
-| TurboVLA | `turbovla-libero-f32.gguf` | strongest of these in our runs |
+| TurboVLA | `turbovla-libero-f32.gguf` | 14 of 15 short tasks and 9 of 10 long tasks on the S80, 149 ms per answer |
 | pi0.5 | `pi05-libero.gguf` (12.6 GB) | First launch downloads the public PaliGemma tokenizer and LIBERO statistics without a login. ContrastFlow is off by default. Use the launcher checkbox, eye button or F to switch it for the next prediction. It roughly doubled prediction time on the S80 in preliminary tests. |
 | GR00T N1.6 | `gr00tn1d6-libero\gr00tn1d6-libero.gguf` + the tokenizer and `dataset_statistics.json` of `vrfai/gr00tn1d6-libero-gguf` in the same folder | community fine-tune (`0xAnkitSingh/GR00T-N1.6-LIBERO`; NVIDIA released no N1.6 LIBERO model); 5/5 on LIBERO-Object task 0, 0/5 on LIBERO-10 task 0 (GPU and CPU) |
 | GR00T N1.6 252 px (test) | `gr00tn1d6-libero\gr00tn1d6-libero-252.gguf`, made from the file above (9 GB more disk space): `.venv\Scripts\python.exe classic-renderer\gr00t_n16.py <folder>\gr00tn1d6-libero.gguf <folder>\gr00tn1d6-libero-252.gguf` | the published file is a 224 px conversion, the checkpoint uses 252 px; may explain the 0/5 on LIBERO-10; not yet tested with a robot episode |
 | GR00T N1.7 (NVIDIA; Long only) | `gr00tn1d7-libero-10\gr00tn1d7-libero-10.gguf` + `dataset_statistics.json` (`vrfai/gr00tn1d7-libero-gguf`, `libero_10`) + the Cosmos-Reason2-2B tokenizer files, all in one folder (the Models tab fetches them) | NVIDIA's `nvidia/GR00T-N1.7-LIBERO` LIBERO-10 model, only for the Long scene set; 5/5 on LIBERO-10 task 0 |
-| Evo-1 (slow) | `evo1-libero.gguf` | |
+| Evo-1 (slow) | `evo1-libero.gguf` | best on long tasks: 10 of 10 on LIBERO-10, see "Results so far" |
 | Octo-small (weak) | `octo-small-libero-f32.gguf` | |
 
 
@@ -87,7 +87,7 @@ The robot waits; you type an instruction and it runs it. The scene is not reset 
 | S / toolbar stop | stop the command; the robot stays where it is |
 | N / L | next scene (next task of the suite) / next initial layout of this scene |
 | R | back to the layout shown: robot home, objects back (console `/reset`) |
-| A | auto reset on/off: the layout is reset before each new command (console `/auto`) |
+| A | auto reset on/off: the layout is reset before each new command (console `/auto`). On at the start with TurboVLA, SmolVLA, pi0.5 and Evo-1: each solved only the first command without a reset. With resets SmolVLA solved 4 of 5 and the others solved all 5. It also undoes your own changes: press R first, then move objects, then give the command |
 | Q / W / E, toolbar | Select, Select and Move, Select and Rotate (like 3ds Max) |
 | click an object | select it (the movable ones: bowls, plates, bottles, food items) |
 | Move tool | drag the red/green/blue arrow to move along X/Y/Z, the yellow square or the object itself to move it on the table |
@@ -138,14 +138,14 @@ Results on a Raspberry Pi 5 (CPU, v0.7.0 server source): transfer_cube 4 of 5 la
 
 For a Raspberry Pi 5 with Raspberry Pi OS / Debian 13 "trixie" (64 bit). The robot model runs on the processor, no graphics card needed.
 
-1. Download `robot-sim-v0.11.0-pi5-arm64.tar.gz` from the Releases page and unpack it on a Linux file system (not exFAT or NTFS): `tar -xzf robot-sim-v0.11.0-pi5-arm64.tar.gz`
-2. `cd robot-sim-v0.11.0-pi5-arm64`, then `bash pi/install.sh` (about 1.4 GB, all inside this folder; it names missing system packages).
+1. Download `robot-sim-v0.17.0-pi5-arm64.tar.gz` from the Releases page and unpack it on a Linux file system (not exFAT or NTFS): `tar -xzf robot-sim-v0.17.0-pi5-arm64.tar.gz`
+2. `cd robot-sim-v0.17.0-pi5-arm64`, then `bash pi/install.sh` (about 1.4 GB, all inside this folder; it names missing system packages).
 3. `bash pi/run.sh aloha` or `bash pi/run.sh metaworld --task drawer-open-v3`. The first start downloads the model. `bash pi/run.sh metaworld --task list` shows the 50 tasks, `--view` opens the 3D window on a desktop.
 
 LIBERO (does not need `pi/install.sh`):
 
 1. `bash pi/install-libero.sh`, or `bash pi/install-libero.sh pro` to add LIBERO-PRO. About 3.4 GB with `pro` and without the model, some GB more while installing; 19 minutes on a slow USB stick.
-2. `bash pi/run-libero.sh object 0` (set, task). The first start downloads the SmolVLA model (1.1 GB). With LIBERO-PRO also for example `bash pi/run-libero.sh goal_lan 1`. Without arguments it lists the sets.
+2. `bash pi/run-libero.sh object 0` (set, task). The first start downloads the TurboVLA model (0.9 GB), which answers in about 2.5 seconds on the Pi; `MODEL=smolvla bash pi/run-libero.sh object 0` uses SmolVLA (1.1 GB, 13 to 17 seconds per answer), now with 2 noise steps as on Windows. With LIBERO-PRO also for example `bash pi/run-libero.sh goal_lan 1`. Without arguments it lists the sets.
 
 [RoboCasa](https://robocasa.ai) (home kitchens; needs the Pi 5 with 8 GB, does not need the other install scripts):
 
@@ -188,17 +188,24 @@ Fewer noise steps per answer, 2026-12-30, Moore Threads MTT S80 (D3D12, test bui
 | **Evo-1** | **16** | **15/15** | **1,825** |
 | Evo-1 | 8 | 13/15 | 1,596 |
 
-Long tasks, LIBERO-10 tasks 0 to 4, one episode each (pi0.5 with 2 steps: two). SmolVLA and Evo-1 ran with the server of the v0.16.0 setup, pi0.5 with a test build. **Bold** = the default since v0.16.1; v0.16.0 used 2 for pi0.5 here too:
+We tested all ten LIBERO-10 tasks once per setting on the MTT S80 (D3D12) on 30–31 December 2026. SmolVLA, Evo-1 and TurboVLA used robot-sim v0.16.0 or v0.16.1 setup files. pi0.5 used a test build. **Bold** marks the defaults in v0.16.1. The two times are median server times for tasks 0–4 and 5–9.
 
 | Model | Noise steps | Solved | ms per answer |
 |---|--:|---|--:|
-| **pi0.5** | **10** | **2/5** | **1,674** |
-| pi0.5 | 5 | 1/5 | 1,404 |
-| pi0.5 | 2 | 1/10 | 1,236 |
-| SmolVLA | 10 | 2/5 | 586 |
-| **SmolVLA** | **2** | **2/5** | **357** |
-| Evo-1 | 32 | 5/5 | 1,801 |
-| **Evo-1** | **16** | **5/5** | **1,374** |
+| **Evo-1** | **16** | **10/10** | **1,374 / 1,444** |
+| Evo-1 | 32 | 10/10 | 1,801 / 1,870 |
+| **TurboVLA** | none | **9/10** | **149 / 149** |
+| **SmolVLA** | **2** | **4/10** | **357 / 357** |
+| SmolVLA | 10 | 4/10 | 586 / 626 |
+| **pi0.5** | **10** | **3/10** | **1,674 / 1,680** |
+| pi0.5 | 5 | 1/5 (tasks 0 to 4 only) | 1,404 |
+| pi0.5 | 2 | 2/15 (tasks 0 to 4 twice) | 1,236 / 1,281 |
+
+On the S80, TurboVLA solved 14/15 short tasks. Across all 25 tasks its median server time was 149 ms per answer. On a Raspberry Pi 5 using the CPU and 16-bit weights, it solved 8/10 long tasks and 15/15 short tasks at about 2,600 ms per answer.
+
+**Choose Evo-1 for long tasks or TurboVLA for faster answers.** Both were tested once per task, so results can vary.
+
+**With TurboVLA use the known commands word for word.** With LIBERO-PRO's other wording it solved 7 of 10 commands of LIBERO-Goal (all 10 with the original words) and 5 of 5 of LIBERO-Object; in the failures it carried out a similar command it knows, for example it put the bottle on the rack instead of the cabinet. The Interactive mode names the closest known command.
 
 vla.cpp's reference for SmolVLA on LIBERO-Object is 179/200 = 89.5 % at replay 10 (RTX 3090, CUDA, MuJoCo 3.9.0; see vla.cpp `docs/benchmark/libero.md`). That figure covers all 10 tasks of the suite; the 9/10 here is task 0 alone, so the two are not directly comparable.
 
@@ -219,7 +226,7 @@ What the script does:
 2. Fetches [llama.cpp-directx12](https://github.com/koza-coder/llama.cpp-directx12) at tag v0.14.0 and vla.cpp at commit ed9d038e9, then applies the vla.cpp patch in `build/`.
 3. Builds `work/out/vla-server.exe`.
 
-The exe uses the ggml DLLs of the llama.cpp-directx12 v0.14.0 release. Put it in `server\` of the installed robot-sim folder, which holds those DLLs.
+The exe uses the ggml DLLs of the llama.cpp-directx12 v0.18.0 release (it is built with the v0.14.0 headers). Put it in `server\` of the installed robot-sim folder, which holds those DLLs.
 
 ## Build the setup program
 

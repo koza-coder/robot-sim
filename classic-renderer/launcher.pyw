@@ -338,6 +338,8 @@ class App:
             return
         json.dump({'mode': self.mode.get(), 'suite': suite, 'change': change, 'task': task, 'model': name, 'start': start, 'episodes': eps,
                    'steps': steps, 'ep_steps': ep_steps, 'replay': replay, 'noise': noise, 'after': after, 'view': self.view.get(), 'contrast': self.contrast.get(), 'record': self.record.get(), 'phys': self.phys.get()}, open(SETTINGS, 'w', encoding='utf-8'))
+        if suite == '10' and arch in ('smolvla', 'pi05'):
+            self.say('Tip: for the Long scene set choose Evo-1 (solved 10 of 10 tasks in our test) or the much faster TurboVLA (9 of 10 on the S80). SmolVLA solved 4, pi0.5 3.\n')
         env = dict(os.environ)
         if self.cpu.get():
             env['VLA_DEVICE'] = 'cpu'  # vla-server: skip the D3D12 GPU, ggml CPU backend only
